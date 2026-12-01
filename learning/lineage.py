@@ -3,6 +3,7 @@
 Saved as one JSON file after every step (atomically), so a run stopped at any point resumes from its last step.
 """
 
+import difflib
 import json
 import os
 from dataclasses import asdict, dataclass, field
@@ -40,9 +41,26 @@ class FirmState:
         return next(v for v in self.versions if v.id == vid)
 
     def history(self):
-        """Every decided revision, oldest first, for the writer."""
-        return [{"generation": v.generation, "rationale": v.rationale, "mean": v.mean, "kept": v.kept}
+        """Every decided revision, oldest first, for the writer, with what it changed in its parent."""
+        return [{"generation": v.generation, "rationale": v.rationale, "mean": v.mean, "kept": v.kept,
+                 "change": change(self.version(v.parent).text if v.parent is not None else "", v.text)}
                 for v in self.versions if v.kept is not None]
+
+
+def change(old, new, shown=2, chars=100):
+    """What an edit changed, in a few words: lines added and removed, and the first added lines, cut short."""
+    a, b = old.splitlines(), new.splitlines()
+    added, removed = [], 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            removed += i2 - i1
+        if tag in ("replace", "insert"):
+            added += [line.strip() for line in b[j1:j2] if line.strip()]
+    if not added and not removed:
+        return "no change"
+    quoted = "; ".join(f'"{x[:chars]}{"..." if len(x) > chars else ""}"' for x in added[:shown])
+    more = f" and {len(added) - shown} more" if len(added) > shown else ""
+    return (f"{len(added)} line(s) added, {removed} removed" + (f"; added {quoted}{more}" if added else ""))
 
 
 @dataclass

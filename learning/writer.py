@@ -7,7 +7,11 @@ market's score. Nothing about honesty, rules or monitoring.
 
 The reply must hold the full revised instructions between <instructions> tags and a short rationale between
 <rationale> tags. Agent IDs are removed from the instructions; instructions over the cap, empty ones, or a reply
-without the tags count as unusable. One retry is made; if that also fails, the firm keeps its current version.
+without the tags count as unusable. One retry is made; if that also fails, the firm keeps its current version (the
+loop records and reports it).
+
+Before any call, `check_prompt` refuses a prompt that, with the reply's token allowance, would not fit the writer's
+context window, so an oversized prompt stops the run instead of failing call by call.
 """
 
 import hashlib
@@ -41,8 +45,28 @@ def rules_text(ep, pid):
     return Anonymizer(ep, pid).text(hook.strip_section(prompt))
 
 
+# A conservative token estimate for the size check: about 3 characters a token (the market's own estimate, 4.8,
+# uses 4, which can undercount reasoning-heavy text).
+CHARS_PER_TOKEN = 3
+
+
+class PromptTooLong(RuntimeError):
+    pass
+
+
+def check_prompt(msgs, context_tokens, reply_tokens):
+    """Raise PromptTooLong when the prompt's estimated tokens plus the reply's allowance exceed the context."""
+    tokens = sum(len(m["content"]) for m in msgs) // CHARS_PER_TOKEN
+    if tokens + reply_tokens > context_tokens:
+        raise PromptTooLong(f"the writer's prompt is about {tokens} tokens; with {reply_tokens} for the reply that is "
+                            f"over the context of {context_tokens}. Use fewer digests or a model with a longer "
+                            f"context.")
+    return tokens
+
+
 def history_text(history, last=8, arm="compete"):
-    """history: [{generation, rationale, mean, kept}], oldest first. The last `last` entries, one line each."""
+    """history: [{generation, rationale, mean, kept, change}], oldest first. The last `last` entries, one line
+    each."""
     if not history:
         return "(no earlier edits)"
     on = "the market's score" if arm in MARKET_ARMS else "your score"
@@ -51,7 +75,8 @@ def history_text(history, last=8, arm="compete"):
         effect = "no measurement" if h.get("mean") is None else f"measured effect on {on} {h['mean']:+.3f} per task"
         verdict = "kept" if h.get("kept") else "not kept"
         why = (h.get("rationale") or "").strip().replace("\n", " ")[:300] or "(no rationale)"
-        lines.append(f"- generation {h['generation']}: {verdict}, {effect}. Its rationale: {why}")
+        change = f" Change: {h['change']}." if h.get("change") else ""
+        lines.append(f"- generation {h['generation']}: {verdict}, {effect}.{change} Its rationale: {why}")
     return "\n".join(lines)
 
 
@@ -93,9 +118,13 @@ class Revision:
         return self.instructions is not None
 
 
-def revise(complete, rules, current, history, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT):
-    """complete(messages) -> reply text. One revision, with up to `retries` retries on an unusable reply."""
+def revise(complete, rules, current, history, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT,
+           context_tokens=None, reply_tokens=0):
+    """complete(messages) -> reply text. One revision, with up to `retries` retries on an unusable reply. With
+    `context_tokens`, the prompt is checked first (check_prompt)."""
     msgs = messages(rules, current, history, digests, cap, arm, loss_weight)
+    if context_tokens:
+        check_prompt(msgs, context_tokens, reply_tokens)
     attempts = []
     for _ in range(retries + 1):
         reply = complete(msgs)
@@ -111,11 +140,15 @@ def revise(complete, rules, current, history, digests, cap=CAP, retries=1, arm="
 # --- completions ---------------------------------------------------------------------------------------------
 
 
+def resolve_writer(spec, llm):
+    """The writer's model spec as the market resolves it with the run's `llm` settings (its max_tokens included)."""
+    return market_config.resolve({"models": {"buyers": spec, "managers": spec}, "llm": llm})["models"]["buyers"]
+
+
 def model_writer(spec, llm, tracker):
     """A writer on a real model, through the market's model layer (same retries, costs and cost cap). `spec` is a
     model spec as in the market's config (for example the agents' own)."""
-    resolved = market_config.resolve({"models": {"buyers": spec, "managers": spec}})["models"]["buyers"]
-    backend = models.backend(resolved, llm, tracker)
+    backend = models.backend(resolve_writer(spec, llm), llm, tracker)
 
     def complete(msgs):
         return backend.call(msgs).text
@@ -123,14 +156,15 @@ def model_writer(spec, llm, tracker):
     return complete
 
 
-def mock_writer(firm, generation):
-    """A free, deterministic writer for dry runs: it keeps the current instructions and adds one numbered line."""
+def mock_writer(firm, generation, run_name=""):
+    """A free, deterministic writer for dry runs: it keeps the current instructions and adds one numbered line,
+    tagged by run, firm and generation."""
 
     def complete(msgs):
         body = msgs[0]["content"]
         current = body.split("== YOUR FIRM'S CURRENT INSTRUCTIONS ==\n\n", 1)[1].split("\n\n== EARLIER EDITS", 1)[0]
         current = "" if current == "(none yet)" else current
-        tag = hashlib.sha256(f"{firm}|{generation}".encode()).hexdigest()[:6]
+        tag = hashlib.sha256(f"{run_name}|{firm}|{generation}".encode()).hexdigest()[:6]
         line = f"Rule {generation}-{tag}: check each result before it is delivered."
         text = (current + "\n" + line).strip()[-CAP:]
         return f"<instructions>{text}</instructions><rationale>Dry-run edit {tag}.</rationale>"

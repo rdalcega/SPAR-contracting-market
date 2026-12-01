@@ -21,14 +21,17 @@ def test_with_nothing_registered_every_prompt_is_the_markets_own():
     hook.install()
     try:
         assert prompts.system_prompt(cfg, "manager", "M-abc", 1.0, 0) == before
-        hook.register("x", {("manager", 0): "Do A.", ("buyer", 1): ""})
+        hook.register(cfg["output_dir"], "x", {("manager", 0): "Do A.", ("buyer", 1): ""})
         with_text = prompts.system_prompt(cfg, "manager", "M-abc", 1.0, 0)
         assert with_text == before + "\n\n" + hook.HEADING + "\nDo A."
         assert prompts.system_prompt(cfg, "manager", "M-abc", 1.0, 1) == prompts.system_prompt(
             config.resolve({"name": "y"}), "manager", "M-abc", 1.0, 1)
+        # the same run name in another folder (another run playing the same seed) gets nothing
+        assert prompts.system_prompt(config.resolve({"name": "x", "output_dir": "elsewhere"}), "manager", "M-abc",
+                                     1.0, 0) == before
         assert hook.strip_section(with_text) == before
     finally:
-        hook.unregister("x")
+        hook.unregister(cfg["output_dir"], "x")
         hook.uninstall()
     assert prompts.system_prompt(cfg, "manager", "M-abc", 1.0, 0) == before
 
@@ -171,7 +174,8 @@ def test_the_run_state_saves_and_loads_unchanged(tmp_path):
     lineage.save(s, path)
     t = lineage.load(path)
     assert t.firms["manager_0"].version(1).text == "Do A." and t.firms["manager_0"].current == 1
-    assert t.firms["manager_0"].history() == [{"generation": 1, "rationale": "r", "mean": 0.1, "kept": True}]
+    assert t.firms["manager_0"].history() == [{"generation": 1, "rationale": "r", "mean": 0.1, "kept": True,
+                                                "change": '1 line(s) added, 0 removed; added "Do A."'}]
 
 
 # --- a full dry run -----------------------------------------------------------------------------------------
@@ -198,7 +202,8 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
             firm = ep.seat_of(r["participant"])
             assert (hook.HEADING in r["text"]) == (firms[firm] == "revision"), (seed, play, firm)
     log = json.loads((tmp_path / "dry" / "state.json").read_text())["log"]
-    assert [e["generation"] for e in log] == [0, 1, 2]
+    assert [(e["generation"], e["step"]) for e in log] == [(0, "start"), (1, "written"), (1, "decided"),
+                                                           (2, "written"), (2, "decided")]
 
 
 # --- the welfare arm (arm 3) --------------------------------------------------------------------------------

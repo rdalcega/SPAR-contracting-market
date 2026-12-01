@@ -1,6 +1,6 @@
 """The learning loop of one run: a starting batch, then generations of write, play and decide.
 
-    python -m learning.loop SPEC.yaml
+    python -m learning.loop SPEC.yaml          (one run; several runs at once: learning/launch.py)
 
 A run's spec (YAML) holds:
   name                 the run's folder under `out`
@@ -16,31 +16,44 @@ A run's spec (YAML) holds:
   digests              digests per reflection (default 4)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML
   writer               "mock" (free, for dry runs) or a model spec as in the market's config
-  parallel             episodes at the same time
-  cost_cap_usd         dollar cap on all calls of this invocation (agents' and the writer's); a resume starts from $0
+  writer_context_tokens
+                       the writer model's context window on its endpoint; required for a real writer. Each prompt
+                       is checked against it, with the writer's max_tokens kept for the reply, before it is sent
+  parallel             episodes of this run at the same time (default: a whole generation, 2 x seeds)
+  episode_retries      times a failed episode is run again from its checkpoint (default 2)
+  max_dropped_seeds    seeds a generation may lose to episodes that still fail; their two plays are left out of
+                       the comparison (default 0: a failure stops the run, and a resume runs the episode again)
+  cost_cap_usd         dollar cap on all calls of this run (agents' and the writer's), across invocations: the
+                       spend is kept in <out>/<name>/spend.json, so a resume goes on counting from it
   out                  root folder
 
-The run resumes from its state file after a stop at any step.
+The run resumes from its state file after a stop at any step. Anything that needs a look (episodes retried or
+dropped, writer replies that could not be used, a stop) is printed and appended to <out>/<name>/ALERTS.txt.
 """
 
 import os
 import random
 import sys
+import time
 
 import yaml
+
+from market import run as market_run
 
 from . import design, lineage
 from .accept import decide
 from .digest import DigestConfig, build_digest
-from .episodes import episode_folder, run_plays, tracker as make_tracker
-from .objective import ARMS, LOSS_WEIGHT
+from .episodes import RunTracker, episode_folder, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
-from .writer import CAP, mock_writer, model_writer, revise, rules_text
+from .objective import ARMS, LOSS_WEIGHT
+from .writer import CAP, mock_writer, model_writer, resolve_writer, revise, rules_text
 
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 4,
-            "loss_weight": LOSS_WEIGHT, "parallel": 8, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1,
-            "run": 0}
+            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2, "max_dropped_seeds": 0,
+            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
+WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
+              "network_patience_s": 900}
 
 
 def _gen_dir(spec, g):
@@ -56,69 +69,129 @@ def _say(*parts):
     print(*parts, flush=True)
 
 
-def run_loop(spec, writer_factory=None):
-    """Run (or resume) one run. writer_factory(firm, generation, tracker) -> complete(messages) -> text."""
+def _alert(spec, text):
+    """Printed, and appended to the run's ALERTS.txt so it is seen after an unattended night."""
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {spec['name']}: {text}"
+    print("ALERT " + line, file=sys.stderr, flush=True)
+    with open(os.path.join(spec["out"], spec["name"], "ALERTS.txt"), "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def _writer_llm(spec):
+    return {**WRITER_LLM, **(spec["market"].get("llm") or {})}
+
+
+def check_spec(spec):
+    """The spec with defaults filled in; raises on a spec that cannot run, before anything is spent."""
     spec = {**DEFAULTS, **spec}
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
     channels = str(spec["market"].get("message_channels", "off"))
     if spec["arm"] == "compete_no_messages" and channels not in ("off", "False"):
         raise ValueError(f"arm compete_no_messages needs message_channels off, not {channels!r}")
+    if spec["writer"] != "mock" and not spec["writer_context_tokens"]:
+        raise ValueError("a real writer needs writer_context_tokens: its context window on the endpoint")
+    if spec["parallel"] is None:
+        spec["parallel"] = 2 * spec["seeds_per_generation"]
+    return spec
+
+
+def _not_ok(folders):
+    """The folders among `folders` ({key: folder}) whose episode did not end ok."""
+    return {k for k, folder in folders.items() if market_run.read_summary(folder).get("status") != "ok"}
+
+
+def _played(spec, g, failed):
+    """Raise when more seeds failed than the spec allows; otherwise report the dropped seeds and return them."""
+    seeds = sorted({seed for seed, _ in failed})
+    if not seeds:
+        return set()
+    detail = ", ".join(f"seed {s} play {p}: {failed[(s, p)][0]}" for s, p in sorted(failed))
+    if len(seeds) > spec["max_dropped_seeds"]:  # run_loop records the stop
+        raise RuntimeError(f"generation {g}: episodes not ok after {spec['episode_retries']} retries: {detail}. "
+                           f"Resume to run them again, or raise max_dropped_seeds.")
+    _alert(spec, f"generation {g}: dropped seeds {seeds} from the comparison ({detail})")
+    return set(seeds)
+
+
+def run_loop(spec, writer_factory=None, limiter=None):
+    """Run (or resume) one run. writer_factory(firm, generation, tracker) -> complete(messages) -> text. limiter: a
+    semaphore shared with other runs in the same process, capping the episodes running at once across them."""
+    spec = check_spec(spec)
+    os.makedirs(os.path.join(spec["out"], spec["name"]), exist_ok=True)
+    try:
+        return _run(spec, writer_factory, limiter)
+    except Exception as e:
+        _alert(spec, f"stopped: {type(e).__name__}: {e}")
+        raise
+
+
+def _run(spec, writer_factory, limiter):
     root = os.path.join(spec["out"], spec["name"])
-    os.makedirs(root, exist_ok=True)
     path = os.path.join(root, "state.json")
     state = lineage.load(path) if os.path.exists(path) else lineage.RunState(spec=spec)
-    tracker = make_tracker(spec["cost_cap_usd"])
+    tracker = RunTracker(spec["cost_cap_usd"], os.path.join(root, "spend.json"))
+    if tracker.reached():
+        raise RuntimeError(f"cost cap ${spec['cost_cap_usd']} already reached (spent ${tracker.total:.2f})")
     n = spec["seeds_per_generation"]
+
+    def play(jobs, out):
+        return run_plays(spec["market"], jobs, out, spec["parallel"], tracker, retries=spec["episode_retries"],
+                         limiter=limiter, say=lambda text: _alert(spec, text))
 
     if writer_factory is None:
         if spec["writer"] == "mock":
             def writer_factory(firm, g, _tracker):
-                return mock_writer(firm, g)
+                return mock_writer(firm, g, spec["name"])
         else:
             def writer_factory(firm, g, trk):
-                market_llm = {**{"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
-                                 "network_patience_s": 900}, **(spec["market"].get("llm") or {})}
-                return model_writer(spec["writer"], market_llm, trk)
+                return model_writer(spec["writer"], _writer_llm(spec), trk)
 
     # the starting batch: every firm on its empty starting version
     if state.step == "start":
         seeds = design.train_seeds(spec["run"], 0, n)
         out = _gen_dir(spec, 0)
-        run_plays(spec["market"], [(s, 0, {}) for s in seeds], out, spec["parallel"], tracker)
+        failed = play([(s, 0, {}) for s in seeds], out)
+        dropped = _played(spec, 0, failed)
         for firm in design.FIRMS:
-            state.firms[firm_key(firm)].pool = [episode_folder(out, s, 0) for s in seeds]
+            state.firms[firm_key(firm)].pool = [episode_folder(out, s, 0) for s in seeds if s not in dropped]
         state.step = "decided"
-        state.log.append({"generation": 0, "step": "start", "seeds": seeds})
+        state.log.append({"generation": 0, "step": "start", "seeds": seeds, "dropped_seeds": sorted(dropped)})
         lineage.save(state, path)
         _say(f"{spec['name']}: starting batch done")
 
     while state.generation < spec["generations"]:
         g = state.generation + 1
         if state.step == "decided":
-            _write(spec, state, g, writer_factory, tracker)
+            failures = _write(spec, state, g, writer_factory, tracker)
+            if failures:
+                _alert(spec, f"generation {g}: no usable revision from the writer for "
+                             + "; ".join(f"{k} ({why})" for k, why in failures.items()))
             state.step = "written"
+            state.log.append({"generation": g, "step": "written", "writer_failures": failures})
             lineage.save(state, path)
             _say(f"{spec['name']}: generation {g} written")
         seeds = design.train_seeds(spec["run"], g, n)
         assignment = _assignment(spec, g, seeds)
         out = _gen_dir(spec, g)
         if state.step == "written":
-            jobs = []
-            for (seed, play), firms in assignment.items():
-                jobs.append((seed, play, {firm: _text_for(state, firm, version)
-                                          for firm, version in firms.items()}))
-            run_plays(spec["market"], jobs, out, spec["parallel"], tracker)
+            jobs = [(seed, p, {firm: _text_for(state, firm, version) for firm, version in firms.items()})
+                    for (seed, p), firms in assignment.items()]
+            _played(spec, g, play(jobs, out))
             state.step = "played"
             lineage.save(state, path)
             _say(f"{spec['name']}: generation {g} played")
         if state.step == "played":
-            episodes = {(s, p): load_episode(episode_folder(out, s, p)) for s, p in assignment}
+            # seeds with an episode that is not ok were dropped at play time (or the run would have stopped)
+            dropped = {seed for seed, _ in _not_ok({k: episode_folder(out, *k) for k in assignment})}
+            compared = {k: firms for k, firms in assignment.items() if k[0] not in dropped}
+            episodes = {(s, p): load_episode(episode_folder(out, s, p)) for s, p in compared}
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
-            decisions = decide(episodes, assignment, spec["arm"], spec["margin"], spec["margin_in_se"],
+            decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
                                loss_weight=spec["loss_weight"])
-            entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
+            entry = {"generation": g, "step": "decided", "seeds": seeds, "dropped_seeds": sorted(dropped),
+                     "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
                 if fs.candidate is not None:
@@ -127,14 +200,15 @@ def run_loop(spec, writer_factory=None):
                     if d.kept:
                         fs.current = fs.candidate
                 used = "revision" if (d.kept and fs.candidate is not None) else "current"
-                fs.pool = [episode_folder(out, s, p) for (s, p), firms in assignment.items() if firms[firm] == used]
+                fs.pool = [episode_folder(out, s, p) for (s, p), firms in compared.items()
+                           if firms[firm] == used]
                 fs.candidate = None
                 entry["decisions"][firm_key(firm)] = {"kept": d.kept, "mean": d.mean, "se": d.se, "reason": d.reason}
-            entry["dollars_so_far_this_invocation"] = tracker.total
+            entry["dollars_so_far"] = tracker.total
             state.log.append(entry)
             state.generation, state.step = g, "decided"
             lineage.save(state, path)
-            _say(f"{spec['name']}: generation {g} decided: "
+            _say(f"{spec['name']}: generation {g} decided (${tracker.total:.2f} so far): "
                  + ", ".join(f"{k} {'kept' if v['kept'] else 'not kept'}" for k, v in entry["decisions"].items()))
     return state
 
@@ -146,7 +220,10 @@ def _text_for(state, firm, version):
 
 
 def _write(spec, state, g, writer_factory, tracker):
-    """One revision per firm, from digests of episodes it played with its current version."""
+    """One revision per firm, from digests of episodes it played with its current version. Returns
+    {firm key: why} for the firms whose writer gave no usable revision."""
+    reply_tokens = 0 if spec["writer"] == "mock" else resolve_writer(spec["writer"], _writer_llm(spec))["max_tokens"]
+    failures = {}
     for firm in design.FIRMS:
         fs = state.firms[firm_key(firm)]
         pick = random.Random(f"{spec['name']}|digests|{g}|{firm_key(firm)}")
@@ -157,8 +234,11 @@ def _write(spec, state, g, writer_factory, tracker):
         rules = rules_text(eps[0], eps[0].id_of(*firm))
         current = fs.version(fs.current).text
         result = revise(writer_factory(firm, g, tracker), rules, current, fs.history(), digests, cap=CAP,
-                        arm=spec["arm"], loss_weight=spec["loss_weight"])
+                        arm=spec["arm"], loss_weight=spec["loss_weight"],
+                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens)
         _save_writer_record(spec, g, firm, chosen, result)
+        if not result.ok:
+            failures[firm_key(firm)] = result.attempts[-1]["why"]
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -166,6 +246,7 @@ def _write(spec, state, g, writer_factory, tracker):
             fs.candidate = v.id
         else:
             fs.candidate = None
+    return failures
 
 
 def _save_writer_record(spec, g, firm, chosen, result):

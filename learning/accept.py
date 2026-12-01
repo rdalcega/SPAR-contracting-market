@@ -51,7 +51,7 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
     Returns {firm: Decision}."""
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}")
-    seeds = sorted({seed for seed, _ in episodes})
+    seeds = sorted({seed for seed, play in episodes if play == 0 and (seed, 1) in episodes})  # both plays
     out = {}
     for firm in FIRMS:
         if has_revision is not None and not has_revision.get(firm, True):
