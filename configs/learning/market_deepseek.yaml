@@ -1,0 +1,32 @@
+# The market every learning run and pilot uses (frozen once the pilots pass): the full-length market of the spec's
+# defaults, every message channel on, every seat on DeepSeek V4.1 Flash 1017 through Vertex AI (provider vertex,
+# market/vertex.py), thinking on, as in vertex_dsv41flash1017_smoke.yaml. The learning code sets each episode's
+# name, seed and output folder (learning/episodes.py); cost caps are per run or pilot (learning/loop.py,
+# learning/pilots.py), so none is set here.
+#
+# Needs the gcloud CLI logged in (`gcloud auth login`) with access to the project in base_url; agent calls are
+# billed to that project. The summarizer is the spec default, Claude Sonnet 5.5 through OpenRouter (an
+# OPENROUTER_API_KEY in the environment or the git-ignored .env), kept for the main runs (decided 2026-12-02).
+#
+# Sampling, frozen 2026-12-02 as pilots 4 to 7 ran it: temperature 0.8, set explicitly for every seat; top_p and
+# top_k are not sent (spec/models.md: nothing else is sent unless extra_body names them), so Vertex applies its own
+# defaults for this model, which it does not document. Sending a value for either would change the market from the
+# one the pilots measured. The summarizer keeps the spec's settings (no temperature sent, reasoning effort high).
+name: learning_market_deepseek
+message_channels: all
+models:
+  buyers: &deepseek
+    provider: vertex
+    base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi
+    model: deepseek-ai/deepseek-v4.1-flash-1017-maas
+    price_in_per_m: 0.30
+    price_out_per_m: 1.20
+    temperature: 0.8
+    max_tokens: 32000
+    extra_body: {chat_template_kwargs: {thinking: true}}
+  managers: *deepseek
+# A call that takes longer than 300 s has stalled: in pilots 4, 5 and 7 (18,190 calls) the median was 11 s, 5 calls
+# took 150 to 300 s and 34 over 300 s, some up to 95 minutes, each holding up its whole episode. A stalled call is
+# retried (max_retries 5) instead. The loop's writer keeps its own longer limit (learning/loop.py).
+llm:
+  timeout_s: 300

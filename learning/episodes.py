@@ -5,8 +5,10 @@ its own instructions while episodes run at the same time. Episodes run through t
 which also resumes an episode from its checkpoint and leaves an episode that is already ok as it is.
 
 An episode that does not end ok is run again (from its checkpoint) up to `retries` times. One stopped by the cost
-cap is not retried. Episodes still not ok are returned to the caller, which decides whether their seeds can be
-dropped. A `limiter` (a semaphore shared by every run in one process, learning/launch.py) caps the episodes running
+cap is not retried. An episode whose play a provider failure touched (`connection_lost`: the laptop asleep or
+offline, the endpoint down) is never used: it is moved to `<out_dir>/_set_aside/` and played again from the start,
+also within `retries`, so no result mixes such episodes with clean ones. Episodes still not ok are returned to the
+caller, which decides whether their seeds can be dropped. A `limiter` (a semaphore shared by every run in one process, learning/launch.py) caps the episodes running
 at once across runs.
 """
 
@@ -33,6 +35,40 @@ class CostCapReached(RuntimeError):
     pass
 
 
+SET_ASIDE = "_set_aside"
+_NOT_PROVIDER = ("empty reply", "finish reason")  # summary failures that are the model's, not the connection's
+
+
+def connection_lost(folder):
+    """Whether a provider failure touched the episode's play: a turn lost to a failed model call, or a summarizer
+    call that failed at the provider."""
+    path = os.path.join(folder, "log.jsonl")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            if '"lost_turn"' not in line and '"summary_failed"' not in line:
+                continue
+            r = json.loads(line)
+            if r["type"] == "lost_turn" and r.get("reason") == "failed model call":
+                return True
+            if r["type"] == "summary_failed" and not str(r.get("error") or "").startswith(_NOT_PROVIDER):
+                return True
+    return False
+
+
+def set_aside(out_dir, seed, play):
+    """Move an episode's folder to `<out_dir>/_set_aside/<name>.<k>` (k = 1, 2, ...); returns the new path."""
+    name = episode_name(seed, play)
+    os.makedirs(os.path.join(out_dir, SET_ASIDE), exist_ok=True)
+    k = 1
+    while os.path.exists(os.path.join(out_dir, SET_ASIDE, f"{name}.{k}")):
+        k += 1
+    dest = os.path.join(out_dir, SET_ASIDE, f"{name}.{k}")
+    os.replace(os.path.join(out_dir, name), dest)
+    return dest
+
+
 def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=None, say=print):
     """jobs: [(seed, play, {firm: instruction text})]. Runs every episode not already ok, each failed one again up
     to `retries` times. Returns {(seed, play): (status, error)} for the episodes still not ok (empty when all are).
@@ -47,14 +83,20 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
         name = episode_name(seed, play)
         cfg = config.resolve({**market_raw, "name": name, "seeds": [seed], "output_dir": out_dir})
         folder = episode_folder(out_dir, seed, play)
+        if connection_lost(folder):
+            say(f"{name}: a provider failure touched its play; set aside to {set_aside(out_dir, seed, play)}")
         if run.read_summary(folder).get("status") == "ok":
             return seed, play, {"status": "ok"}
         with gate:
             hook.register(out_dir, name, instructions)
             try:
-                return seed, play, run.run_episode(cfg, seed, folder, tracker)
+                summary = run.run_episode(cfg, seed, folder, tracker)
             finally:
                 hook.unregister(out_dir, name)
+        if summary.get("status") == "ok" and connection_lost(folder):
+            dest = set_aside(out_dir, seed, play)
+            return seed, play, {"status": "connection_lost", "error": f"set aside to {dest}"}
+        return seed, play, summary
 
     pending, failed = list(jobs), {}
     for attempt in range(retries + 1):

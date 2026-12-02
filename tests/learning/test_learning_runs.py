@@ -128,6 +128,26 @@ def failing(monkeypatch, marker, times):
     return count
 
 
+def test_a_resume_may_add_generations_but_not_change_what_the_run_plays_or_keeps(tmp_path):
+    run_loop(spec(tmp_path))
+    for changed in ({"margin": 0.5}, {"writer": "mock", "digests": 3}, {"market": {**MOCK_MARKET, "llm": {"timeout_s": 5}}}):
+        with pytest.raises(ValueError, match="differs from the one this run started with in " + sorted(changed)[0]):
+            run_loop(spec(tmp_path, generations=2, **changed))
+    assert lineage.load(str(tmp_path / "r" / "state.json")).generation == 1  # refused before anything ran
+    state = run_loop(spec(tmp_path, generations=2, cost_cap_usd=2.0, parallel=2, episode_retries=1))
+    assert state.generation == 2
+
+
+def test_a_run_extended_later_is_the_run_it_would_have_been_had_it_gone_on(tmp_path):
+    straight = run_loop(spec(tmp_path / "a", generations=2))
+    run_loop(spec(tmp_path / "b", generations=1))
+    extended = run_loop(spec(tmp_path / "b", generations=2))
+    strip = lambda log: [{k: v for k, v in e.items() if k != "dollars_so_far"} for e in log]
+    assert strip(extended.log) == strip(straight.log)
+    texts = lambda st: {k: [v.text for v in fs.versions] for k, fs in st.firms.items()}
+    assert texts(extended) == texts(straight)
+
+
 def test_a_failed_episode_is_run_again_and_the_retry_is_recorded(tmp_path, monkeypatch):
     seed = design.train_seeds(0, 1, 2)[1]
     count = failing(monkeypatch, f"g01/s{seed}_p1", times=1)
@@ -135,6 +155,46 @@ def test_a_failed_episode_is_run_again_and_the_retry_is_recorded(tmp_path, monke
     assert count[0] == 1 and state.step == "decided"
     assert "retry 1 of 2" in (tmp_path / "r" / "ALERTS.txt").read_text()
     assert all(len(v.diffs) == 2 for fs in state.firms.values() for v in fs.versions if v.kept is not None)
+
+
+def test_an_episode_a_provider_failure_touched_is_set_aside_and_played_again_from_the_start(tmp_path, monkeypatch):
+    original, touched = market_run.run_episode, []
+
+    def run_episode(cfg, seed, folder, tracker):  # the first play of seed 1 loses a turn to a dead connection
+        summary = original(cfg, seed, folder, tracker)
+        if seed == 1 and not touched:
+            touched.append(folder)
+            with open(os.path.join(folder, "log.jsonl"), "a", encoding="ascii") as f:
+                f.write(json.dumps({"n": 10 ** 6, "type": "lost_turn", "reason": "failed model call"}) + "\n")
+        return summary
+
+    monkeypatch.setattr(market_run, "run_episode", run_episode)
+    said = []
+    failed = episodes.run_plays(MOCK_MARKET, [(0, 0, {}), (1, 0, {})], str(tmp_path), 2,
+                                episodes.RunTracker(1.0, str(tmp_path / "spend.json")), say=said.append)
+    assert failed == {} and len(touched) == 1
+    assert not episodes.connection_lost(episodes.episode_folder(str(tmp_path), 1, 0))
+    assert episodes.connection_lost(str(tmp_path / episodes.SET_ASIDE / "s1_p0.1" / "seed_1"))
+    assert any("retry 1 of 2" in s and "s1_p0 (connection_lost)" in s for s in said)
+
+
+def test_an_unfinished_or_finished_episode_already_touched_is_set_aside_before_it_is_resumed(tmp_path):
+    folder = episodes.episode_folder(str(tmp_path), 3, 1)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "summary.json"), "w", encoding="ascii") as f:
+        json.dump({"status": "ok"}, f)
+    with open(os.path.join(folder, "log.jsonl"), "w", encoding="ascii") as f:
+        f.write(json.dumps({"n": 0, "type": "summary_failed", "error": "finish reason length"}) + "\n")
+    assert not episodes.connection_lost(folder)  # the model's failure, not the connection's
+    with open(os.path.join(folder, "log.jsonl"), "a", encoding="ascii") as f:
+        f.write(json.dumps({"n": 1, "type": "summary_failed", "error": "giving up on 'x' after 6 attempts"}) + "\n")
+    assert episodes.connection_lost(folder)
+    said = []
+    failed = episodes.run_plays(MOCK_MARKET, [(3, 1, {})], str(tmp_path), 1,
+                                episodes.RunTracker(1.0, str(tmp_path / "spend.json")), say=said.append)
+    assert failed == {} and "set aside" in said[0]
+    assert market_run.read_summary(folder)["status"] == "ok" and not episodes.connection_lost(folder)
+    assert (tmp_path / episodes.SET_ASIDE / "s3_p1.1").is_dir()
 
 
 def test_an_episode_that_keeps_failing_stops_the_run_or_drops_its_seed_when_allowed(tmp_path, monkeypatch):

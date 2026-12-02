@@ -1,0 +1,12 @@
+# The writer for pilot 6 (the writer check) and the loop: the agents' own model, as in pilot8_loop.yaml.
+#
+#   python -m learning.writer_check run runs/pilots/baseline configs/learning/writer_deepseek.yaml \
+#       --out runs/pilots/writer_check --cost-cap 5 --context-tokens 1000000
+provider: vertex
+base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi
+model: deepseek-ai/deepseek-v4.1-flash-1017-maas
+price_in_per_m: 0.30
+price_out_per_m: 1.20
+temperature: 0.8
+max_tokens: 32000
+extra_body: {chat_template_kwargs: {thinking: true}}

@@ -1,0 +1,31 @@
+# Pilot 8, the loop pilot: Compete and Sham on the learning market, 2 runs of 4 generations, writer = the agents'
+# own model. It measures acceptance rates (Compete's sets Sham's keep probability for the main runs), whether
+# instructions drift, and the real time and cost per generation. Run indices 90 and 91 keep its training seeds
+# (910,000 and up) apart from the main runs'. Sham's sham_p is a placeholder here.
+#
+#   python -m learning.launch --max-episodes 32 configs/learning/pilot8_loop.yaml
+- &run
+  name: pilot8_compete
+  arm: compete
+  run: 90
+  generations: 4
+  seeds_per_generation: 8
+  margin: 0.0
+  market: configs/learning/market_deepseek.yaml
+  writer: &deepseek
+    provider: vertex
+    base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi
+    model: deepseek-ai/deepseek-v4.1-flash-1017-maas
+    price_in_per_m: 0.30
+    price_out_per_m: 1.20
+    temperature: 0.8
+    max_tokens: 32000
+    extra_body: {chat_template_kwargs: {thinking: true}}
+  writer_context_tokens: 1000000  # DeepSeek V4.1 Flash's window; pilot 6 checks Vertex takes the full prompt
+  cost_cap_usd: 150
+  out: runs/learning
+- <<: *run
+  name: pilot8_sham
+  arm: sham
+  run: 91
+  sham_p: 0.5

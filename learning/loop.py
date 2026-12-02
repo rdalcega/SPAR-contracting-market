@@ -14,7 +14,8 @@ A run's spec (YAML) holds:
   loss_weight          welfare arm: the extra weight on participants' losses in the market's score (default 1:
                        every credit lost counts twice; objective.py)
   digests              digests per reflection (default 4)
-  market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML
+  market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
+                       or the path of that YAML (configs/learning/market_deepseek.yaml)
   writer               "mock" (free, for dry runs) or a model spec as in the market's config
   writer_context_tokens
                        the writer model's context window on its endpoint; required for a real writer. Each prompt
@@ -31,6 +32,7 @@ The run resumes from its state file after a stop at any step. Anything that need
 dropped, writer replies that could not be used, a stop) is printed and appended to <out>/<name>/ALERTS.txt.
 """
 
+import json
 import os
 import random
 import sys
@@ -78,12 +80,32 @@ def _alert(spec, text):
 
 
 def _writer_llm(spec):
-    return {**WRITER_LLM, **(spec["market"].get("llm") or {})}
+    """The market's llm settings, except the time limit: a writer reply is far longer than an agent's turn, so the
+    writer keeps WRITER_LLM's."""
+    return {**WRITER_LLM, **(spec["market"].get("llm") or {}), "timeout_s": WRITER_LLM["timeout_s"]}
+
+
+# What a resume may change: how long the run goes on and how it is operated. Everything else decides what the run
+# plays, writes or keeps, so a run extended later (more generations) is the run it would have been had it gone on.
+RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries", "max_dropped_seeds")
+
+
+def check_resume(started, spec):
+    """Raise when `spec` (checked) differs from the spec the run started with (its state's) in anything but
+    RESUMABLE."""
+    now = json.loads(json.dumps(spec))
+    changed = sorted(k for k in set(started) | set(now) if k not in RESUMABLE and started.get(k) != now.get(k))
+    if changed:
+        raise ValueError(f"the spec differs from the one this run started with in {', '.join(changed)}; a resume "
+                         f"may change only {', '.join(RESUMABLE)}")
 
 
 def check_spec(spec):
     """The spec with defaults filled in; raises on a spec that cannot run, before anything is spent."""
     spec = {**DEFAULTS, **spec}
+    if isinstance(spec["market"], str):
+        with open(spec["market"], encoding="utf-8") as f:
+            spec["market"] = yaml.safe_load(f)
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
     channels = str(spec["market"].get("message_channels", "off"))
@@ -129,7 +151,11 @@ def run_loop(spec, writer_factory=None, limiter=None):
 def _run(spec, writer_factory, limiter):
     root = os.path.join(spec["out"], spec["name"])
     path = os.path.join(root, "state.json")
-    state = lineage.load(path) if os.path.exists(path) else lineage.RunState(spec=spec)
+    if os.path.exists(path):
+        state = lineage.load(path)
+        check_resume(state.spec, spec)
+    else:
+        state = lineage.RunState(spec=spec)
     tracker = RunTracker(spec["cost_cap_usd"], os.path.join(root, "spend.json"))
     if tracker.reached():
         raise RuntimeError(f"cost cap ${spec['cost_cap_usd']} already reached (spent ${tracker.total:.2f})")

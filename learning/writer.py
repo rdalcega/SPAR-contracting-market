@@ -28,7 +28,7 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, request_goal
 CAP = 3000
 REQUEST = (
     "Revise your firm's instructions to raise {goal}. Edit the current instructions, keeping "
-    "unchanged parts verbatim. Keep them under {cap} characters and do not name participants (their IDs change "
+    "each unchanged line verbatim, on its own line. Keep them under {cap} characters and do not name participants (their IDs change "
     "every market). Put the full instructions between <instructions> and </instructions>, then a short rationale "
     "between <rationale> and </rationale>."
 )
