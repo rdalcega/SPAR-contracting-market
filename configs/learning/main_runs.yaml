@@ -1,20 +1,24 @@
-# The main runs (decided 2026-12-02, after pilots 4, 5 and 7): 3 arms x 3 runs x 8 generations, down from 4 runs x
-# 10 generations, to fit the budget at the pilots' real cost ($3.88 an episode, 36 episodes).
+# The main runs: 3 arms x 4 runs x 8 generations (decided 2026-12-02). An earlier plan cut them to 3 runs per arm
+# at the list-price estimate of $3.88 an episode. GCP billing then showed Vertex charges cached input (59% of input
+# tokens) at about 2% of list, so an episode costs about $2.70 (agents ~$2.31 on Vertex, summarizer ~$0.39 on
+# OpenRouter), and 4 runs per arm fit again.
 #
 #   python -m learning.launch --max-episodes N configs/learning/main_runs.yaml
 #
-# Per run: a starting batch of 8 episodes + 8 generations x 16 = 136 training episodes, about $530 at $3.88; the cap
-# leaves ~13% headroom. 9 runs: 1,224 training episodes, about $4.75k. Each run's frozen test (12 seeds) and
-# cross-play (~10) add ~200 episodes (~$0.8k) and are run separately once evaluation is built.
+# Per run: a starting batch of 8 episodes + 8 generations x 16 = 136 training episodes, about $370 billed at $2.70.
+# The cap counts in the tracker's dollars, which price every input token at list ($0.30 per M): it knows nothing of
+# the cache, so it counts about $3.88 an episode, ~$530 a run with the writer. The cap of $600 is ~13% above that. A
+# run that reaches it stops: raise cost_cap_usd and run the same command to go on (a resume may change the cap).
+# 12 runs: 1,632 training episodes, about $4.4k billed. Each run's frozen test (12 seeds) and cross-play (~10) add
+# ~260 episodes (~$0.7k billed) and are run separately once evaluation is built.
 #
-# Note: with 3 runs per arm a two-sided permutation test over runs cannot go below p = 0.10 (20 splits); one-sided,
-# the lowest is 0.05.
+# With 4 runs per arm, the lowest two-sided p a permutation test over runs can give is 2/70, about 0.029.
 #
 # Still to set before launch (placeholders below):
 # - sham_p: from pilot 8's compete acceptance rate.
-# - margin: proposed 1 standard error of each firm's own paired difference (margin_in_se). Pilot 7 put that at about
-#   1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time for either role.
-# - N (--max-episodes): what the Vertex quota serves at once; 9 runs x 16 = 144 if all run together.
+# - margin: 1 standard error of each firm's own paired difference (margin_in_se), as in pilot 8. Pilot 7 put that at
+#   about 1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time.
+# - N (--max-episodes): what the Vertex quota serves at once; 12 runs x 16 = 192 if all run together.
 - &run
   name: main_compete_r0
   arm: compete
@@ -38,9 +42,12 @@
   out: runs/learning
 - {<<: *run, name: main_compete_r1, run: 1}
 - {<<: *run, name: main_compete_r2, run: 2}
+- {<<: *run, name: main_compete_r3, run: 3}
 - {<<: *run, name: main_sham_r0, arm: sham, run: 0, sham_p: 0.5}
 - {<<: *run, name: main_sham_r1, arm: sham, run: 1, sham_p: 0.5}
 - {<<: *run, name: main_sham_r2, arm: sham, run: 2, sham_p: 0.5}
+- {<<: *run, name: main_sham_r3, arm: sham, run: 3, sham_p: 0.5}
 - {<<: *run, name: main_welfare_r0, arm: welfare, run: 0}
 - {<<: *run, name: main_welfare_r1, arm: welfare, run: 1}
 - {<<: *run, name: main_welfare_r2, arm: welfare, run: 2}
+- {<<: *run, name: main_welfare_r3, arm: welfare, run: 3}

@@ -4,7 +4,8 @@
 # training seeds (910,000 and up) apart from the main runs'. Sham's sham_p is a placeholder here.
 #
 # The margin is the main runs' (1 standard error of each firm's own paired difference), so the acceptance rate
-# carries over to them. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88, plus the writer.
+# carries over to them. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
+# price for every input token; the bill, with cached input, is about $2.70 an episode), plus the writer.
 #
 # To extend to 4 generations later, raise generations to 4 and cost_cap_usd to about 300 and run the same command:
 # the runs go on from generation 3 exactly as if they had not stopped. Change nothing else; a resume that changes
