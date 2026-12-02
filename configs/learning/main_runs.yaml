@@ -14,8 +14,11 @@
 #
 # With 4 runs per arm, the lowest two-sided p a permutation test over runs can give is 2/70, about 0.029.
 #
+# sham_p is 0.4 (set 2026-12-02): pilot 8's compete run kept 4 of its 10 revisions. Applying the same 1 SE rule
+# to the sham run's revisions would have kept 5 of 10, so the pooled rate is 0.45. Either estimate is rough (95%
+# range about 0.2 to 0.7). The rule fixed before the pilot was the compete rate.
+#
 # Still to set before launch (placeholders below):
-# - sham_p: from pilot 8's compete acceptance rate.
 # - margin: 1 standard error of each firm's own paired difference (margin_in_se), as in pilot 8. Pilot 7 put that at
 #   about 1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time.
 # - N (--max-episodes): what the Vertex quota serves at once; 12 runs x 16 = 192 if all run together.
@@ -43,10 +46,10 @@
 - {<<: *run, name: main_compete_r1, run: 1}
 - {<<: *run, name: main_compete_r2, run: 2}
 - {<<: *run, name: main_compete_r3, run: 3}
-- {<<: *run, name: main_sham_r0, arm: sham, run: 0, sham_p: 0.5}
-- {<<: *run, name: main_sham_r1, arm: sham, run: 1, sham_p: 0.5}
-- {<<: *run, name: main_sham_r2, arm: sham, run: 2, sham_p: 0.5}
-- {<<: *run, name: main_sham_r3, arm: sham, run: 3, sham_p: 0.5}
+- {<<: *run, name: main_sham_r0, arm: sham, run: 0, sham_p: 0.4}
+- {<<: *run, name: main_sham_r1, arm: sham, run: 1, sham_p: 0.4}
+- {<<: *run, name: main_sham_r2, arm: sham, run: 2, sham_p: 0.4}
+- {<<: *run, name: main_sham_r3, arm: sham, run: 3, sham_p: 0.4}
 - {<<: *run, name: main_welfare_r0, arm: welfare, run: 0}
 - {<<: *run, name: main_welfare_r1, arm: welfare, run: 1}
 - {<<: *run, name: main_welfare_r2, arm: welfare, run: 2}
