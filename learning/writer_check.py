@@ -127,7 +127,7 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
         asking = questions(arm)
         kinds = [asking[(i + m) % len(asking)] for m in range(DIGESTS)]  # every kind at every position
         asked = [q.format(k=m + 1) for m, (_, q) in enumerate(kinds)]
-        reply = complete(question_messages(messages(rules, current, [], digests, arm=arm), asked))
+        reply = complete(question_messages(messages(rules, current, [], digests, arm=arm), asked)).text
         answers = []
         for m, (kind, q) in enumerate(kinds):
             got = re.search(rf"<answer{m + 1}>(.*?)</answer{m + 1}>", reply or "", re.S)

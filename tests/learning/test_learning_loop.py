@@ -10,7 +10,7 @@ from learning.anonymize import ID
 from learning.logs import load_episode
 from learning.loop import run_loop
 from learning.writer import CAP, parse, revise
-from market import config, prompts
+from market import config, models, prompts
 
 # --- hook ---------------------------------------------------------------------------------------------------
 
@@ -152,6 +152,17 @@ def test_revise_retries_once_then_gives_up():
     assert r.ok and r.instructions == "Fine." and len(r.attempts) == 2
     r = revise(lambda m: "still nothing", "rules", "", [], ["d"])
     assert not r.ok and len(r.attempts) == 2
+
+
+def test_each_attempt_keeps_the_writers_reasoning_but_no_prompt_shows_it():
+    seen = []
+    replies = iter([models.Reply(text="no tags", reasoning="FIRST-THOUGHTS"),
+                    models.Reply(text="<instructions>Fine.</instructions>", reasoning="SECOND-THOUGHTS")])
+    r = revise(lambda m: seen.append(m) or next(replies), "rules", "", [], ["d"])
+    assert r.ok and [a["reasoning"] for a in r.attempts] == ["FIRST-THOUGHTS", "SECOND-THOUGHTS"]
+    assert [a["reply"] for a in r.attempts] == ["no tags", "<instructions>Fine.</instructions>"]
+    assert "THOUGHTS" not in json.dumps(seen)  # the retry shows only the earlier reply's text
+    assert revise(lambda m: "<instructions>x</instructions>", "rules", "", [], ["d"]).attempts[0]["reasoning"] == ""
 
 
 def test_the_request_names_only_the_score():

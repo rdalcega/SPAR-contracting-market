@@ -8,7 +8,8 @@ market's score. Nothing about honesty, rules or monitoring.
 The reply must hold the full revised instructions between <instructions> tags and a short rationale between
 <rationale> tags. Agent IDs are removed from the instructions; instructions over the cap, empty ones, or a reply
 without the tags count as unusable. One retry is made; if that also fails, the firm keeps its current version (the
-loop records and reports it).
+loop records and reports it). Each attempt keeps the reply's text and, from a real model, its reasoning, for audit
+only: no prompt ever includes the reasoning, and a retry shows the writer only its earlier reply's text.
 
 Before any call, `check_prompt` refuses a prompt that, with the reply's token allowance, would not fit the writer's
 context window, so an oversized prompt stops the run instead of failing call by call.
@@ -111,7 +112,7 @@ def parse(text, cap=CAP):
 class Revision:
     instructions: str | None  # None: no usable revision
     rationale: str
-    attempts: list = field(default_factory=list)  # [{request, reply, why}]
+    attempts: list = field(default_factory=list)  # [{messages, reply, reasoning, why}]
 
     @property
     def ok(self):
@@ -120,19 +121,21 @@ class Revision:
 
 def revise(complete, rules, current, history, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT,
            context_tokens=None, reply_tokens=0):
-    """complete(messages) -> reply text. One revision, with up to `retries` retries on an unusable reply. With
-    `context_tokens`, the prompt is checked first (check_prompt)."""
+    """complete(messages) -> the reply's text, or a models.Reply (whose reasoning the attempt then keeps). One
+    revision, with up to `retries` retries on an unusable reply. With `context_tokens`, the prompt is checked first
+    (check_prompt)."""
     msgs = messages(rules, current, history, digests, cap, arm, loss_weight)
     if context_tokens:
         check_prompt(msgs, context_tokens, reply_tokens)
     attempts = []
     for _ in range(retries + 1):
         reply = complete(msgs)
-        instructions, rationale, why = parse(reply, cap)
-        attempts.append({"messages": msgs, "reply": reply, "why": why})
+        text, reasoning = (reply.text, reply.reasoning) if isinstance(reply, models.Reply) else (reply, "")
+        instructions, rationale, why = parse(text, cap)
+        attempts.append({"messages": msgs, "reply": text, "reasoning": reasoning, "why": why})
         if why is None:
             return Revision(instructions, rationale, attempts)
-        msgs = msgs + [{"role": "assistant", "content": reply or ""},
+        msgs = msgs + [{"role": "assistant", "content": text or ""},
                        {"role": "user", "content": RETRY.format(why=why, cap=cap)}]
     return Revision(None, "", attempts)
 
@@ -147,11 +150,12 @@ def resolve_writer(spec, llm):
 
 def model_writer(spec, llm, tracker):
     """A writer on a real model, through the market's model layer (same retries, costs and cost cap). `spec` is a
-    model spec as in the market's config (for example the agents' own)."""
+    model spec as in the market's config (for example the agents' own). complete(messages) returns the model's
+    Reply, so revise keeps its reasoning."""
     backend = models.backend(resolve_writer(spec, llm), llm, tracker)
 
     def complete(msgs):
-        return backend.call(msgs).text
+        return backend.call(msgs)
 
     return complete
 
