@@ -162,3 +162,77 @@ def test_an_expiry_without_a_timezone_is_utc(tmp_path):
     gcloud = Gcloud(tmp_path, [{"raw": json.dumps({"credential": {"access_token": "t",
                                                                  "token_expiry": "2033-05-18T03:33:20"}})}])
     assert vertex.token(str(gcloud.cli)) == ("t", NOW)
+
+
+# --- provider vertex_claude: Claude on Vertex in Anthropic's own format ---------------------------------------------
+
+CLAUDE = {"provider": "vertex_claude", "model": "claude-sonnet-5-5", "price_in_per_m": 2.0, "price_out_per_m": 10.0}
+SUMMARY_CALL = [{"role": "system", "content": "You summarize."}, {"role": "user", "content": "The conversation."}]
+
+
+def claude_ok(text="A summary.", stop="end_turn", **usage):
+    return {"type": "message", "role": "assistant", "stop_reason": stop,
+            "content": [{"type": "thinking", "thinking": "Let me see."}, {"type": "text", "text": text}],
+            "usage": {"input_tokens": 1000, "output_tokens": 100, **usage}}
+
+
+def make_claude(server, gcloud, **spec):
+    clock = Clock()
+    spec = {"temperature": None, "max_tokens": 8000, "extra_body": {}, **CLAUDE, "base_url": server.url, **spec}
+    return vertex.backend(spec, LLM, models.CostTracker(None), cli=str(gcloud.cli), sleep=clock.sleep,
+                          clock=clock), clock
+
+
+def test_vertex_claude_sends_anthropics_format_to_rawpredict(server, tmp_path):
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600}])
+    server.script = [claude_ok()]
+    b, _ = make_claude(server, gcloud, extra_body={"output_config": {"effort": "high"}})
+    b.call(SUMMARY_CALL)
+    sent = server.requests[0]
+    assert sent.path == "/v1/claude-sonnet-5-5:rawPredict" and sent.headers["Authorization"] == "Bearer tok-1"
+    assert json.loads(sent.raw) == {"anthropic_version": "vertex-2023-10-16", "max_tokens": 8000,
+                                    "messages": [{"role": "user", "content": "The conversation."}],
+                                    "system": "You summarize.", "output_config": {"effort": "high"}}
+
+
+def test_vertex_claude_reads_text_thinking_tokens_and_cost(server, tmp_path):
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600}])
+    server.script = [claude_ok(cache_read_input_tokens=500, cache_creation_input_tokens=200)]
+    b, _ = make_claude(server, gcloud)
+    r = b.call(SUMMARY_CALL)
+    assert (r.text, r.reasoning, r.finish_reason) == ("A summary.", "Let me see.", "stop")
+    assert (r.input_tokens, r.output_tokens) == (1700, 100)  # cache writes and reads count as input
+    assert r.cost_source == "computed" and r.cost == pytest.approx(1700 * 2e-6 + 100 * 10e-6)
+
+
+def test_vertex_claude_maps_stops_and_retries_overload(server, tmp_path):
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600}])
+    server.script = [claude_ok(stop="refusal"), claude_ok(stop="max_tokens")]
+    b, _ = make_claude(server, gcloud)
+    assert b.call(SUMMARY_CALL).finish_reason == "content_filter"  # messaging.md 5.3: an unusable summary
+    assert b.call(SUMMARY_CALL).finish_reason == "length"
+    server.script = [(529, {"type": "error", "error": {"type": "overloaded_error"}}), claude_ok("later")]
+    b, clock = make_claude(server, gcloud)
+    assert b.call(SUMMARY_CALL).text == "later" and len(clock.waits) == 1
+
+
+def test_vertex_claude_carries_no_functions_and_serves_only_the_summarizer(server, tmp_path):
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600}])
+    b, _ = make_claude(server, gcloud)
+    with pytest.raises(models.CallFailed, match="no functions"):
+        b.call(SUMMARY_CALL, functions=[{"type": "function", "function": {"name": "act"}}])
+    assert server.requests == []
+    base = "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/anthropic/models"
+    with pytest.raises(ConfigError, match=r"models\.buyers\.provider.*only the summarizer"):
+        resolve({"models": {"buyers": {**CLAUDE, "base_url": base}}})
+    with pytest.raises(ConfigError, match=r"models\.summarizer\.base_url.*vertex_claude"):
+        resolve({"models": {"summarizer": CLAUDE}})
+    out = resolve({"models": {"summarizer": {**CLAUDE, "base_url": base}}})["models"]["summarizer"]
+    assert out["provider"] == "vertex_claude" and out["temperature"] is None
+
+
+def test_models_backend_sends_vertex_claude_specs_here(server, tmp_path, monkeypatch):
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600}])
+    monkeypatch.setattr(vertex, "CLI", str(gcloud.cli))
+    spec = {"temperature": None, "max_tokens": 8000, "extra_body": {}, **CLAUDE, "base_url": server.url}
+    assert isinstance(models.backend(spec, LLM, models.CostTracker(None), env={}), vertex._ClaudeBackend)

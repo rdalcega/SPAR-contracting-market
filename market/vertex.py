@@ -14,6 +14,17 @@ it runs out (SPEC_QUESTIONS Q119):
 - Vertex reports no dollar cost, so a reply costs its tokens at the spec's prices (4.9); output tokens that `usage`
   counts in total_tokens but not in completion_tokens (Gemini's thinking, which Google bills as output) are added to
   the output tokens.
+
+Provider vertex_claude is Claude on Vertex AI in Anthropic's own format, which its OpenAI-compatible endpoint does not
+serve (SPEC_QUESTIONS Q120). Same login, token and retries; only the request and the reply differ:
+- the spec's `base_url` names the publisher, for example
+  https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models, and a call is a
+  POST to `{base_url}/{model}:rawPredict`;
+- the body holds Anthropic's version as Vertex takes it (`anthropic_version`), the system messages joined into its
+  top-level `system`, the other messages, max_tokens, the temperature when one is set, and extra_body (for example
+  `output_config: {effort: high}`); no model, no functions (config allows this provider only for the summarizer);
+- the reply's text blocks are its text and its thinking blocks its reasoning; cache writes and reads count as input
+  tokens, at the spec's input price; the stop reason maps onto models.md 2.2's finish reasons as claude_code.py's do.
 """
 
 import datetime
@@ -22,7 +33,7 @@ import shutil
 import subprocess
 import threading
 
-from .models import SetupError, _Backend, _Failed
+from .models import CallFailed, SetupError, _Backend, _count, _Failed, _Malformed, _object
 
 CLI = "gcloud"
 MARGIN = 600  # seconds: a token with less than this left is fetched again
@@ -30,14 +41,19 @@ _ASK = ("config", "config-helper", "--format=json")
 _FRESH = f"--min-expiry={2 * MARGIN}s"  # gcloud refreshes its cached token when less than this is left
 _FORCED = "--force-auth-refresh"  # gcloud refreshes it whatever is left (after a 401)
 _WAIT = 120  # seconds: the longest a gcloud run may take
+VERSION = "vertex-2023-10-16"  # vertex_claude: Anthropic's API version, as Vertex takes it in the body
+_STOPS = {"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_calls", "max_tokens": "length",
+          "refusal": "content_filter"}  # vertex_claude: models.md 2.2, "finish reason", as claude_code.py maps them
 
 
 def backend(spec, llm, tracker, *, cli=None, sleep, clock):
-    """models.md 3, "Setting up": the backend of a vertex spec; SetupError when gcloud is missing or gives no token."""
+    """models.md 3, "Setting up": the backend of a vertex or vertex_claude spec; SetupError when gcloud is missing or
+    gives no token."""
     cli = cli or CLI
     if shutil.which(cli) is None:
-        raise SetupError(f"provider vertex needs Google Cloud's `{cli}` command on PATH")
-    return _VertexBackend(spec, llm, tracker, cli, sleep, clock)
+        raise SetupError(f"provider {spec['provider']} needs Google Cloud's `{cli}` command on PATH")
+    kind = _ClaudeBackend if spec["provider"] == "vertex_claude" else _VertexBackend
+    return kind(spec, llm, tracker, cli, sleep, clock)
 
 
 def token(cli, force=False):
@@ -73,7 +89,8 @@ class _VertexBackend(_Backend):
         try:
             self._sign()
         except _Failed as e:
-            raise SetupError(f"provider vertex needs a gcloud login: run `gcloud auth login` ({e})") from None
+            raise SetupError(f"provider {spec['provider']} needs a gcloud login: run `gcloud auth login` ({e})"
+                             ) from None
 
     def _attempt(self, data):
         headers = self._sign()
@@ -101,3 +118,43 @@ class _VertexBackend(_Backend):
         if counts and all(type(n) is int for n in counts) and counts[2] > counts[0] + counts[1]:
             body = {**body, "usage": {**usage, "completion_tokens": counts[2] - counts[0]}}
         return super()._read(body, sent)
+
+
+class _ClaudeBackend(_VertexBackend):
+    """Provider vertex_claude (module docstring): Claude's own request and reply format on Vertex's token."""
+
+    def __init__(self, spec, llm, tracker, cli, sleep, clock):
+        super().__init__(spec, llm, tracker, cli, sleep, clock)
+        self.path = self.path.removesuffix("/chat/completions") + f"/{self.model}:rawPredict"
+
+    def _body(self, messages, functions, tool_choice):
+        if functions:
+            raise CallFailed("provider vertex_claude carries no functions")
+        system = [m["content"] for m in messages if m["role"] == "system"]
+        if not all(isinstance(text, str) for text in system):
+            raise CallFailed("provider vertex_claude takes system messages of text only")
+        body = {"anthropic_version": VERSION, "max_tokens": self.max_tokens,
+                "messages": [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system"]}
+        if system:
+            body["system"] = "\n\n".join(system)
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        body.update(self.extra)
+        return body
+
+    def _read(self, body, sent):
+        """Anthropic's reply read as the chat-completions reply it stands for, then as 4.7 to 4.9."""
+        blocks = body.get("content")
+        if not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks):
+            raise _Malformed("content is not a list of objects")
+        thinking = [b.get("thinking") or "" for b in blocks if b.get("type") == "thinking"]
+        if not all(isinstance(t, str) for t in thinking):
+            raise _Malformed("a thinking block's text is not a string")
+        usage = _object(body.get("usage"))
+        counted = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        tokens_in = None if usage.get("input_tokens") is None else sum(_count(usage.get(k) or 0) for k in counted)
+        stop = body.get("stop_reason")
+        message = {"content": [b for b in blocks if b.get("type") == "text"], "reasoning": "".join(thinking)}
+        return super()._read({"choices": [{"message": message, "finish_reason": _STOPS.get(stop, stop)}],
+                              "usage": {"prompt_tokens": tokens_in, "completion_tokens": usage.get("output_tokens")}},
+                             sent)

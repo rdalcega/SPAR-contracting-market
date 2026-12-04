@@ -151,7 +151,8 @@ def _seeds(path, v):
 MODES = ("off", "managers", "buyers", "within_roles", "all")
 PROVIDERS = ("openrouter", "openai_compatible", "ollama", "mock")
 HARNESS_PROVIDERS = ("claude_code", "codex")  # market/live.py
-ADDED_PROVIDERS = (*HARNESS_PROVIDERS, "vertex")  # models.md 3, "Another provider ... may be added"
+ADDED_PROVIDERS = (*HARNESS_PROVIDERS, "vertex", "vertex_claude")  # models.md 3, "Another provider ... may be added"
+GCLOUD_PROVIDERS = ("vertex", "vertex_claude")  # market/vertex.py: the user's gcloud login, the spec's base_url
 FREE_PROVIDERS = ("mock", "ollama")
 EFFORTS = {"claude_code": ("low", "medium", "high", "xhigh", "max"),  # Claude Code's --effort levels
            "codex": ("low", "medium", "high", "xhigh", "max", "ultra")}  # Codex's reasoning efforts
@@ -230,10 +231,13 @@ def _spec(agent):
             _fail(f"{path}.provider", "is required")
         if "model" not in spec and spec["provider"] != "mock":
             _fail(f"{path}.model", "is required, except with provider mock")
-        if "base_url" not in spec and spec["provider"] in ("openai_compatible", "vertex"):
+        if "base_url" not in spec and spec["provider"] in ("openai_compatible", *GCLOUD_PROVIDERS):
             _fail(f"{path}.base_url", f"is required with provider {spec['provider']}")
-        if "api_key_env" in spec and spec["provider"] == "vertex":
-            _fail(f"{path}.api_key_env", "is not used by provider vertex (it uses the user's gcloud login)")
+        if "api_key_env" in spec and spec["provider"] in GCLOUD_PROVIDERS:
+            _fail(f"{path}.api_key_env", f"is not used by provider {spec['provider']} (it uses the user's gcloud "
+                                         "login)")
+        if agent and spec["provider"] == "vertex_claude":
+            _fail(f"{path}.provider", "vertex_claude serves only the summarizer (it carries no functions)")
         if agent and spec["provider"] not in FREE_PROVIDERS:
             for k in ("price_in_per_m", "price_out_per_m"):
                 if not spec.get(k, 0) > 0:

@@ -1404,3 +1404,24 @@ GPT review of the design. Q30 is of the same family.
   2026-11-25), which the market's turns use.
 - Open: whether this provider is a reading of section 3 you accept, and so whether runs on it count as the same
   market as runs on `openai_compatible`.
+
+### Q120. Provider vertex_claude: Claude on Vertex AI, which speaks Anthropic's format, not chat completions
+- Where: `models.md`, section 3, the providers table and its last paragraph ("Another provider (an API that is not
+  OpenAI-compatible) may be added behind the same interface"); the summarizer's default spec (`config.md`, 3.4.1)
+- Quote: "Another provider (an API that is not OpenAI-compatible) may be added behind the same interface"
+- Case: the learning runs keep every agent on Vertex AI (Q119) and want the summarizer there too, so one provider
+  and one bill serve the whole experiment. The summarizer's default spec is Claude Sonnet 5.5 through OpenRouter.
+  Vertex serves Claude only through Anthropic's own API (`{base}/publishers/anthropic/models/{model}:rawPredict`,
+  body version `vertex-2023-10-16`), not through its OpenAI-compatible endpoint, so neither `vertex` nor
+  `openai_compatible` can call it.
+- Reading taken: the provider `vertex_claude` is added (`market/vertex.py`, 2026-12-04): Q119's login, token and
+  retries (section 4's attempts, waits and failures unchanged), with Anthropic's request and reply in place of
+  section 4.2's and 4.7's. The request carries the system messages as the top-level `system`, the other messages,
+  `max_tokens`, the temperature when one is set and `extra_body`, and no model or functions; config allows the
+  provider only for the summarizer, which sends no functions. The reply's text blocks are the text, its thinking
+  blocks the reasoning, cache writes and reads count as input tokens, and its stop reasons map onto 2.2's finish
+  reasons as `claude_code`'s do (`refusal` is `content_filter`, so such a summary is unusable, messaging.md 5.3). The
+  default's `reasoning: {effort: high}` (OpenRouter's term) becomes `output_config: {effort: high}`, Anthropic's.
+  Vertex reports no dollar cost, so a reply costs its tokens at the spec's prices (4.9).
+- Open: whether this provider is a reading of section 3 you accept, and so whether summaries written through it count
+  as the same market as summaries of the same model written through OpenRouter (pilots 4 to 8 used OpenRouter).

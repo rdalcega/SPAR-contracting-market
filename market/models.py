@@ -25,6 +25,7 @@ _PROVIDERS = {  # section 3: (base URL, API key variable) when the spec gives no
     "claude_code": (None, "CLAUDE_CODE_OAUTH_TOKEN"),  # market/claude_code.py: Claude Code on a subscription
     "codex": (None, None),  # market/codex.py: Codex on a ChatGPT subscription, with the user's Codex login
     "vertex": (None, None),  # market/vertex.py: Vertex AI, with the user's gcloud login; the spec gives base_url
+    "vertex_claude": (None, None),  # market/vertex.py: Claude on Vertex AI, in Anthropic's format; as vertex
 }
 _TITLE = "contracting-market"
 _RETRIED = (408, 409, 425, 429)
@@ -167,7 +168,7 @@ def backend(spec, llm, tracker, *, env=None, sleep=time.sleep, clock=time.time):
     if spec["provider"] == "codex":
         from . import codex
         return codex.backend(spec, llm, tracker, sleep=sleep, clock=clock)
-    if spec["provider"] == "vertex":
+    if spec["provider"] in ("vertex", "vertex_claude"):
         from . import vertex
         return vertex.backend(spec, llm, tracker, sleep=sleep, clock=clock)
     return _Backend(spec, llm, tracker, base, key, sleep, clock)
@@ -288,16 +289,7 @@ class _Backend:
     def call(self, messages, functions=None, tool_choice=None):
         """2.1 to 2.4: one call: the Reply, or CallFailed; attempts, retries and waits as 4.3 to 4.6."""
         began = self.clock()
-        body = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens}
-        if self.temperature is not None:
-            body["temperature"] = self.temperature
-        if self.openrouter:
-            body["usage"] = {"include": True}
-        if functions:
-            body["tools"] = functions
-            if tool_choice is not None:
-                body["tool_choice"] = tool_choice
-        body.update(self.extra)
+        body = self._body(messages, functions, tool_choice)
         data = json.dumps(body).encode("ascii")
         failures, streak, since, failed_cost = 0, 0, None, 0.0
         while True:
@@ -327,6 +319,20 @@ class _Backend:
                 reply.latency = self.clock() - began
                 self.tracker.add(reply.cost, reply.cost_known)
                 return reply
+
+    def _body(self, messages, functions, tool_choice):
+        """4.2: the request body."""
+        body = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens}
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        if self.openrouter:
+            body["usage"] = {"include": True}
+        if functions:
+            body["tools"] = functions
+            if tool_choice is not None:
+                body["tool_choice"] = tool_choice
+        body.update(self.extra)
+        return body
 
     def _attempt(self, data, headers=None):
         """4.3: one request (with `headers`, else the backend's): its status and complete body, else _Lost (a
