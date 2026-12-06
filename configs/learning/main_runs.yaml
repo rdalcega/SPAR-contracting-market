@@ -18,10 +18,15 @@
 # to the sham run's revisions would have kept 5 of 10, so the pooled rate is 0.45. Either estimate is rough (95%
 # range about 0.2 to 0.7). The rule fixed before the pilot was the compete rate.
 #
-# Still to set before launch (placeholders below):
-# - margin: 1 standard error of each firm's own paired difference (margin_in_se), as in pilot 8. Pilot 7 put that at
-#   about 1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time.
-# - N (--max-episodes): what the Vertex quota serves at once; 12 runs x 16 = 192 if all run together.
+# The margin is 1 standard error of each firm's own paired difference (margin_in_se), as in pilot 8. Pilot 7 put
+# that at about 1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time.
+#
+# The summarizer runs on Claude Sonnet 5.5 through Vertex AI (market_deepseek.yaml, decided 2026-12-04). It cost
+# $0.276 an episode in pilot 8 (through OpenRouter, at the same list prices), about $450 for these runs. GCP
+# credits do not cover Claude models, so that part of the bill is paid separately.
+#
+# N (--max-episodes) is how many episodes play at once across all runs: start at 96 and raise it (stop, then run
+# the same command with the new N) if Vertex shows no throttling; 12 runs x 16 = 192 is everything at once.
 - &run
   name: main_compete_r0
   arm: compete
