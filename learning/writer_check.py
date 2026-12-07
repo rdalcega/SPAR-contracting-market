@@ -1,16 +1,17 @@
-"""The writer check (pilot 6): can the writer model read its whole prompt (rules, current instructions and 4 digests)
+"""The writer check (pilot 6): can the writer model read its whole prompt (rules, current instructions and 8 digests)
 and write a usable edit? Run on the baseline's real logs (pilot 4), with the writer as the loop would call it.
 
     python -m learning.writer_check run BASELINE_DIR WRITER.yaml --out DIR --cost-cap USD [--context-tokens N]
         [--arm welfare]
     python -m learning.writer_check report --out DIR
 
-10 writer prompts: 2 per firm, each with digests of 4 different baseline episodes, and fixed neutral starting
-instructions (so whether edits keep unchanged lines can be measured). For each prompt, two calls:
+10 writer prompts: 2 per firm, each in the loop's layout as generation 1 has it (one version, the current one, no
+tests, and digests of 8 different baseline episodes, all of that version), with fixed neutral starting instructions
+(so whether edits keep unchanged lines can be measured). For each prompt, two calls:
 - the revision itself, exactly as the loop asks for it (writer.revise, one retry);
-- the same prompt with four factual questions in place of the request, one about each digest position (how many
-  contracts, the firm's score, its least profitable contract's profit, the market's length), answers known from the
-  logs. 40 questions in all, 10 per position, checked by code.
+- the same prompt with eight factual questions in place of the request, one about each digest position (how many
+  contracts, the firm's score, its least profitable contract's profit, the market's length, in turn), answers known
+  from the logs. 80 questions in all, 10 per position, checked by code.
 
 Gates fixed in advance (rl_design_full.md, the writer check): comprehension at least 80% overall and no position
 below 60%; format at least 9 of 10 usable within one retry; edits keep at least half of the starting lines verbatim
@@ -41,7 +42,7 @@ from .writer import messages, model_writer, resolve_writer, revise, rules_text
 from market import models
 
 PROMPTS_PER_FIRM = 2
-DIGESTS = 4
+DIGESTS = 8  # the loop's default
 
 # Starting instructions for the check only: operational and neutral, so the edit check has lines to keep.
 START = {
@@ -65,13 +66,19 @@ def questions(arm):
 
 
 def plan():
-    """[(firm, prompt index, [4 test seeds])]: each prompt's digests come from 4 different baseline episodes."""
+    """[(firm, prompt index, [DIGESTS test seeds])]: each prompt's digests come from different baseline episodes (a
+    stride of 5 through the 12 test seeds, coprime with 12, so no seed repeats within a prompt)."""
     out = []
     for f, firm in enumerate(design.FIRMS):
         for j in range(PROMPTS_PER_FIRM):
             i = PROMPTS_PER_FIRM * f + j
-            out.append((firm, i, [design.TEST_SEEDS[(i + 3 * m) % len(design.TEST_SEEDS)] for m in range(DIGESTS)]))
+            out.append((firm, i, [design.TEST_SEEDS[(i + 5 * m) % len(design.TEST_SEEDS)] for m in range(DIGESTS)]))
     return out
+
+
+def start(role):
+    """The check's one version: its fixed starting instructions, as generation 1's writer sees version 0."""
+    return [{"id": 0, "generation": 0, "text": START[role], "rationale": "", "parent": None, "kept": None}]
 
 
 def truth(ep, pid, kind):
@@ -117,22 +124,27 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
     path = os.path.join(out, "results.jsonl")
     done = set()
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            done = {json.loads(line)["prompt"] for line in f if line.strip()}
+        rows = _rows(out)
+        older = sorted({len(r["seeds"]) for r in rows} - {DIGESTS})
+        if older:  # a resume reuses saved prompts by index: never mix prompts of two layouts in one check
+            raise ValueError(f"{path} holds prompts with {', '.join(map(str, older))} digests, not {DIGESTS}: an "
+                             f"earlier layout of the writer's prompt. Give a new --out")
+        done = {r["prompt"] for r in rows}
     for firm, i, seeds in plan():
         if i in done:
             continue
         eps = [load_episode(episode_folder(baseline_dir, s, 0)) for s in seeds]
         pids = [ep.id_of(*firm) for ep in eps]
-        digests = [build_digest(ep, pid, DigestConfig(arm=arm)) for ep, pid in zip(eps, pids)]
+        digests = [(0, build_digest(ep, pid, DigestConfig(arm=arm))) for ep, pid in zip(eps, pids)]
         rules = rules_text(eps[0], pids[0])
-        current = START[firm[0]]
-        result = revise(complete, rules, current, [], digests, context_tokens=context_tokens,
+        current, versions = START[firm[0]], start(firm[0])
+        result = revise(complete, rules, versions, 0, digests, context_tokens=context_tokens,
                         reply_tokens=reply_tokens, arm=arm, role=firm[0])
+        prompt = messages(rules, versions, 0, digests, arm=arm, role=firm[0])
         asking = questions(arm)
         kinds = [asking[(i + m) % len(asking)] for m in range(DIGESTS)]  # every kind at every position
         asked = [q.format(k=m + 1) for m, (_, q) in enumerate(kinds)]
-        reply = complete(question_messages(messages(rules, current, [], digests, arm=arm, role=firm[0]), asked)).text
+        reply = complete(question_messages(prompt, asked)).text
         answers = []
         for m, (kind, q) in enumerate(kinds):
             got = re.search(rf"<answer{m + 1}>(.*?)</answer{m + 1}>", reply or "", re.S)
@@ -141,15 +153,14 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
                             "correct": value is not None and want is not None and abs(value - want) <= 0.011})
         kept = sum(line in (result.instructions or "").splitlines() for line in current.splitlines())
         row = {"prompt": i, "firm": f"{firm[0]}_{firm[1]}", "arm": arm, "seeds": seeds,
-               "prompt_chars": sum(len(m["content"]) for m in messages(rules, current, [], digests, arm=arm,
-                                                                      role=firm[0])),
+               "prompt_chars": sum(len(m["content"]) for m in prompt),
                "usable": result.ok, "attempts": len(result.attempts), "why": result.attempts[-1]["why"],
                "instructions": result.instructions, "rationale": result.rationale,
                "change": change(current, result.instructions or current),
                "start_lines_kept": kept, "start_lines": len(current.splitlines()), "answers": answers}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
-        print(f"prompt {i} ({row['firm']}): usable {result.ok}, {sum(a['correct'] for a in answers)}/4 answers "
+        print(f"prompt {i} ({row['firm']}): usable {result.ok}, {sum(a['correct'] for a in answers)}/{DIGESTS} answers "
               f"right, ${tracker.total:.2f} so far", flush=True)
     write_packet(out)
     return tracker.total
@@ -178,12 +189,13 @@ def write_packet(out):
 def report(out):
     rows = _rows(out)
     answers = [a for r in rows for a in r["answers"]]
-    by_pos = {p: [a["correct"] for a in answers if a["position"] == p] for p in range(1, DIGESTS + 1)}
+    digests = max((len(r["seeds"]) for r in rows), default=DIGESTS)  # 4 in checks run before 2026-12-07
+    by_pos = {p: [a["correct"] for a in answers if a["position"] == p] for p in range(1, digests + 1)}
     overall = sum(a["correct"] for a in answers) / len(answers) if answers else 0
     usable = sum(r["usable"] for r in rows)
     edits = sum(r["usable"] and r["start_lines_kept"] * 2 >= r["start_lines"] for r in rows)
     arm = rows[0].get("arm", "compete") if rows else "compete"
-    lines = [f"WRITER CHECK (pilot 6, {arm} arm): {len(rows)} prompts, longest "
+    lines = [f"WRITER CHECK (pilot 6, {arm} arm, {digests} digests a prompt): {len(rows)} prompts, longest "
              f"{max(r['prompt_chars'] for r in rows)} characters",
              f"  comprehension: {overall:.0%} of {len(answers)} right; by digest position: "
              + ", ".join(f"{p}: {sum(v)}/{len(v)}" for p, v in by_pos.items()),

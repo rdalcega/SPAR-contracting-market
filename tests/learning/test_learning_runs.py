@@ -1,5 +1,5 @@
 """Running for real: spend kept across resumes, the episode cap across runs, failed episodes, the writer's prompt
-size and failures, and the edit history. Small mock runs (2 seeds a generation) keep these fast."""
+size and failures, and what the writer sees in each arm. Small mock runs (2 seeds a generation) keep these fast."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from learning import accept, design, episodes, hook, lineage, writer
 from learning.launch import launch
 from learning.logs import load_episode
 from learning.loop import NotOk, check_spec, run_loop
-from learning.writer import PromptTooLong, check_prompt, history_text, revise
+from learning.writer import PromptTooLong, check_prompt, messages, revise
 from market import models
 from market import run as market_run
 
@@ -151,6 +151,16 @@ def test_a_resume_may_add_generations_but_not_change_what_the_run_plays_or_keeps
     assert lineage.load(str(tmp_path / "r" / "state.json")).generation == 1  # refused before anything ran
     state = run_loop(spec(tmp_path, generations=2, cost_cap_usd=2.0, parallel=2, episode_retries=1))
     assert state.generation == 2
+
+
+def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tmp_path):
+    from learning.loop import check_resume
+    now = check_spec(spec(tmp_path))
+    started = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "max_prompts"} | {"digests": 4}
+    with pytest.raises(ValueError, match=r"in digests, max_prompts; .* resume it with the code it started with"):
+        check_resume(started, now)
+    with pytest.raises(ValueError, match="started with in max_prompts; .*commit 0a1842f"):  # even with digests pinned
+        check_resume(started, check_spec(spec(tmp_path, digests=4)))
 
 
 def test_a_run_extended_later_is_the_run_it_would_have_been_had_it_gone_on(tmp_path):
@@ -508,6 +518,10 @@ def test_a_firm_without_a_revision_draws_its_next_digests_from_every_play(tmp_pa
     keys = [lineage.firm_key(f) for f in design.FIRMS]
     assert pools[keys[2]] == 4  # no revision: its current version played all 2 seeds x 2 plays
     assert all(pools[k] == 2 for k in keys if k != keys[2])  # the half that played the version it now holds
+    firms = [state.firms[k] for k in keys]
+    assert firms[2].rival is None and firms[2].rival_pool == []
+    for fs in firms[:2] + firms[3:]:  # the revision tested, not kept (the mock ignores it): its plays are the rival's
+        assert (fs.current, fs.rival, len(fs.rival_pool)) == (0, 1, 2) and not set(fs.pool) & set(fs.rival_pool)
 
 
 def test_the_comparison_uses_only_seeds_with_both_plays():
@@ -528,7 +542,7 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
         check_prompt(msgs, 16_000, 8_000)
     called = []
     with pytest.raises(PromptTooLong):
-        revise(lambda m: called.append(m), "r" * 30_000, "", [], ["d"], context_tokens=12_000, reply_tokens=4_000, role="buyer")
+        revise(lambda m: called.append(m), "r" * 30_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=12_000, reply_tokens=4_000, role="buyer")
     assert not called
 
 
@@ -611,12 +625,132 @@ def test_pilot_8_resumes_on_the_market_it_ran_which_differs_from_todays_only_in_
 # --- the edit history ------------------------------------------------------------------------------------------
 
 
-def test_the_history_says_what_each_edit_changed():
+def test_the_writer_checks_packet_says_what_each_edit_changed():
     assert lineage.change("", "") == "no change"
     assert lineage.change("Test twice.\nPay on time.", "Test twice.\nPay late.\nBid low.") == \
         '2 line(s) added, 1 removed; added "Pay late."; "Bid low."'
     long = "a" * 150
     assert lineage.change("", f"{long}\nb\nc") == f'3 line(s) added, 0 removed; added "{"a" * 100}..."; "b" and 1 more'
-    text = history_text([{"generation": 2, "rationale": "r", "mean": 0.1, "kept": False,
-                          "change": '1 line(s) added, 0 removed; added "Bid low."'}])
-    assert 'Change: 1 line(s) added, 0 removed; added "Bid low.".' in text
+
+
+# --- what the writer sees in each arm --------------------------------------------------------------------------
+
+
+def firm_after_two_tests():
+    """A firm whose version 1 beat version 0 in generation 1, and whose version 2 then lost to version 1 in
+    generation 2: 8 plays of each version of that last test."""
+    fs = lineage.FirmState()
+    fs.versions += [lineage.Version(1, "Test each result.", 0, 1, rationale="Results failed.", mean=0.31, se=0.47,
+                                    diffs=[0.31] * 8, kept=True),
+                    lineage.Version(2, "Test each result.\nBid low.", 1, 2, rationale="Bids lost.", mean=-0.125,
+                                    se=0.2, diffs=[-0.125] * 8, kept=False)]
+    fs.current, fs.rival = 1, 2
+    fs.pool = [f"g02/s{s}_p{s % 2}/seed_{s}" for s in range(8)]
+    fs.rival_pool = [f"g02/s{s}_p{1 - s % 2}/seed_{s}" for s in range(8)]
+    return fs
+
+
+def writer_prompt(tmp_path, arm, fs, **kw):
+    """The digests the loop would choose for this firm's next writer, and the prompt with stand-in digest texts."""
+    from learning.loop import _digest_plan
+    s = check_spec(spec(tmp_path, arm=arm, **{"seeds_per_generation": 8, **kw}))
+    plan = _digest_plan(s, fs, 3, "manager_0")
+    digests = [(vid, f"DIGEST OF {folder}") for vid, folders in plan for folder in folders]
+    text = messages("RULES", fs.history(), fs.current, digests, arm=arm, max_prompts=s["max_prompts"],
+                    role="manager")[0]["content"]
+    return plan, text
+
+
+def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versions_plays(tmp_path):
+    fs = firm_after_two_tests()
+    plan, text = writer_prompt(tmp_path, "sham", fs)
+    assert [(vid, len(folders)) for vid, folders in plan] == [(1, 8)] and set(plan[0][1]) == set(fs.pool)
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8 and ": VERSION 2 ==" not in text
+    assert not any(folder in text for folder in fs.rival_pool)
+    tests = text.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0]
+    assert "version 1 (challenger) against version 0 (incumbent): challenger kept." in tests
+    assert "version 2 (challenger) against version 1 (incumbent): challenger not kept." in tests
+    outside_digests = text.split("== EPISODE 1:")[0] + text.split("== REQUEST ==")[1]
+    for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "seed", "coin", "measure", "chance",
+                 "random", "probab"):
+        assert word not in outside_digests.lower(), word
+
+
+@pytest.mark.parametrize("arm,on", [("compete", "your firm's score"), ("welfare", "the market's score"),
+                                    ("compete_no_messages", "your firm's score")])
+def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versions(tmp_path, arm, on):
+    fs = firm_after_two_tests()
+    plan, text = writer_prompt(tmp_path, arm, fs)
+    assert [(vid, len(folders)) for vid, folders in plan] == [(1, 4), (2, 4)]
+    assert set(plan[0][1]) <= set(fs.pool) and set(plan[1][1]) <= set(fs.rival_pool)
+    assert (f"- generation 1: version 1 (challenger) against version 0 (incumbent): challenger kept; measured effect "
+            f"on {on} +0.310 per task (standard error 0.470, 8 seeds).") in text
+    assert (f"- generation 2: version 2 (challenger) against version 1 (incumbent): challenger not kept; measured "
+            f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds).") in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4 and text.count(": VERSION 2 ==") == 4
+    assert text.index(": VERSION 2 ==") > text.rindex(": VERSION 1 (")  # the current version's digests first
+    odd, _ = writer_prompt(tmp_path, arm, fs, digests=5)
+    assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
+
+
+def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_current_one(tmp_path):
+    fs = lineage.FirmState()
+    for i in range(1, 12):
+        fs.versions.append(lineage.Version(i, f"Rule {i}: " + "x" * 2900 + f"\nEnd of rule {i}.", 0 if i <= 3 else 3,
+                                           i, rationale=f"Why {i}: " + "y" * 600, mean=0.1, se=0.1, diffs=[0.1] * 8,
+                                           kept=i == 3))
+    fs.current, fs.pool = 3, [f"g11/s{s}_p0/seed_{s}" for s in range(8)]
+    _, text = writer_prompt(tmp_path, "compete", fs)
+    versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
+    current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS ==")[1].split("== VERSIONS OF")[0]
+    assert fs.version(3).text in current and fs.version(3).text not in versions  # pointed to, not repeated
+    assert "-- VERSION 3 (written for generation 3): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --" in versions
+    shown = [5, 6, 7, 8, 9, 10, 11]  # the 7 newest besides the current one, under the default cap of 8
+    for v in fs.versions[1:]:
+        assert (v.text in versions) == (v.id in shown) and (v.rationale in versions) == (v.id in shown or v.id == 3)
+    assert "(The oldest versions are left out: 0, 1, 2, 4. Their tests are still listed below.)" in versions
+    _, small = writer_prompt(tmp_path, "compete", fs, max_prompts=1)
+    assert "left out: 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11." in small and "VERSION 3 (written for generation 3)" in small
+    for t in (text, small):  # every test is still listed
+        assert t.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0].count("(challenger)") == 11
+    fs.versions[11].kept, fs.current, fs.rival = True, 11, 3  # version 11 then beat the old version 3
+    fs.rival_pool = [f"g11/s{s}_p1/seed_{s}" for s in range(8)]
+    _, text = writer_prompt(tmp_path, "compete", fs)
+    versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
+    assert text.count(": VERSION 3 ==") == 4 and fs.version(3).text in versions  # its digests: never left out
+    assert "left out: 0, 1, 2, 4. Their" in versions  # 5 to 10 fill the cap, with 3 and 11
+
+
+@pytest.mark.parametrize("arm", ["compete", "sham", "welfare", "compete_no_messages"])
+def test_without_a_challenger_every_arms_writer_reads_8_digests_of_the_current_version(tmp_path, arm):
+    fs = lineage.FirmState()  # generation 1: the starting batch's 8 plays
+    fs.pool = [f"g00/s{s}_p0/seed_{s}" for s in range(8)]
+    plan, text = writer_prompt(tmp_path, arm, fs)
+    assert plan == [(0, sorted(fs.pool))] and text.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
+    assert "(no tests yet)" in text and "-- VERSION 0 (the starting version): YOUR FIRM'S CURRENT" in text
+    fs = firm_after_two_tests()  # then a generation without a challenger: both plays of 8 seeds, all of the current version
+    fs.rival, fs.rival_pool, fs.pool = None, [], fs.pool + fs.rival_pool
+    plan, text = writer_prompt(tmp_path, arm, fs)
+    assert [vid for vid, _ in plan] == [1] and len({folder.rsplit("/", 1)[1] for folder in plan[0][1]}) == 8
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
+
+
+def test_every_arm_reads_as_many_digests_as_seeds_at_most_so_the_opening_stays_the_same(tmp_path):
+    two_seeds = firm_after_two_tests()  # a generation of 2 seeds: 2 plays of each version
+    two_seeds.pool, two_seeds.rival_pool = two_seeds.pool[:2], two_seeds.rival_pool[:2]
+    plans, openings = {}, set()
+    for arm in ("compete", "sham", "welfare", "compete_no_messages"):
+        plans[arm], text = writer_prompt(tmp_path, arm, two_seeds, seeds_per_generation=2)  # digests: 8
+        openings.add(text.split("\n\n== MARKET RULES")[0])
+    assert [len(folders) for _, folders in plans["compete"]] == [1, 1] and len(plans["sham"][0][1]) == 2
+    assert len(openings) == 1 and "digests of 2 recent markets" in openings.pop()
+
+
+def test_a_state_saved_before_rivals_were_kept_still_loads(tmp_path):
+    path = tmp_path / "state.json"
+    lineage.save(lineage.RunState(spec={"name": "x"}), str(path))
+    d = json.loads(path.read_text())
+    for f in d["firms"].values():
+        del f["rival"], f["rival_pool"]
+    path.write_text(json.dumps(d))
+    assert all(fs.rival is None and fs.rival_pool == [] for fs in lineage.load(str(path)).firms.values())

@@ -14,7 +14,13 @@ A run's spec (YAML) holds:
   sham_p               the sham arm's probability of keeping a revision
   loss_weight          welfare arm: the extra weight on participants' losses in the market's score (default 1:
                        every credit lost counts twice; objective.py)
-  digests              digests per reflection (default 4)
+  digests              digests in each writer prompt (default 8). After a test, in every arm but sham: half from
+                       each version of the test (the current one takes the odd one). Otherwise (sham, generation 1, or
+                       a firm that had no challenger): all from the current version's plays. At most
+                       seeds_per_generation (a version of a test played one play a seed), so that every arm reads
+                       the same number, and the same opening
+  max_prompts          versions of its instructions a firm's writer sees at most (default 8; the oldest are left
+                       out first, never the current one, and every test is still listed)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
                        or the path of that YAML (configs/learning/market_deepseek.yaml)
   writer               "mock" (free, for dry runs) or a model spec as in the market's config
@@ -50,10 +56,10 @@ from .episodes import Paused, RunTracker, episode_folder, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import CAP, mock_writer, model_writer, resolve_writer, revise, rules_text
+from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer, revise, rules_text
 
-DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 4,
-            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
+DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
+            "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
@@ -98,8 +104,11 @@ def check_resume(started, spec):
     now = json.loads(json.dumps(spec))
     changed = sorted(k for k in set(started) | set(now) if k not in RESUMABLE and started.get(k) != now.get(k))
     if changed:
+        before = ("; this run was started before the writer's prompt showed every version, the tests and digests of "
+                  "both versions (2026-12-07), and it does not resume under it: resume it with the code it started "
+                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started else ""
         raise ValueError(f"the spec differs from the one this run started with in {', '.join(changed)}; a resume "
-                         f"may change only {', '.join(RESUMABLE)}")
+                         f"may change only {', '.join(RESUMABLE)}{before}")
 
 
 def check_spec(spec):
@@ -111,8 +120,9 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
-    if not isinstance(spec["digests"], int) or spec["digests"] < 1:
-        raise ValueError(f"digests must be a whole number of at least 1, not {spec['digests']!r}")
+    for key in ("digests", "max_prompts"):
+        if not isinstance(spec[key], int) or spec[key] < 1:
+            raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
     channels = str(spec["market"].get("message_channels", "off"))
@@ -231,16 +241,16 @@ def _run(spec, writer_factory, limiter):
             entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
-                if fs.candidate is not None:
+                plays = lambda side: [episode_folder(out, s, p) for (s, p), firms in compared.items()
+                                      if side is None or firms[firm] == side]
+                if fs.candidate is not None:  # a test: the version now held and the other, each with its plays
                     v = fs.version(fs.candidate)
                     v.mean, v.se, v.diffs, v.kept, v.reason = d.mean, d.se, d.diffs, d.kept, d.reason
-                    if d.kept:
-                        fs.current = fs.candidate
-                # the next digests come from every play of the version the firm now holds: half the plays when
-                # it had a revision (the revision's if kept, the current's if not), all of them when it had none
-                used = "revision" if (d.kept and fs.candidate is not None) else "current"
-                fs.pool = [episode_folder(out, s, p) for (s, p), firms in compared.items()
-                           if fs.candidate is None or firms[firm] == used]
+                    held, other = ("revision", "current") if d.kept else ("current", "revision")
+                    fs.current, fs.rival = (fs.candidate, fs.current) if d.kept else (fs.current, fs.candidate)
+                    fs.pool, fs.rival_pool = plays(held), plays(other)
+                else:  # no challenger: every play was of the current version
+                    fs.pool, fs.rival, fs.rival_pool = plays(None), None, []
                 fs.candidate = None
                 entry["decisions"][firm_key(firm)] = {"kept": d.kept, "mean": d.mean, "se": d.se, "reason": d.reason}
             entry["dollars_so_far"] = tracker.total
@@ -258,25 +268,39 @@ def _text_for(state, firm, version):
     return fs.version(vid).text
 
 
+def _digest_plan(spec, fs, g, key):
+    """[(version id, [episode folders])] for a firm's next writer prompt: after a test, in every arm but sham, half
+    from each version of it (the current one first, taking the odd one); otherwise all from the current version.
+    Each version's digests are drawn on their own (_digest_folders), not paired by seed. At most
+    seeds_per_generation in all: a version of a test played one play a seed, so that many are there for every arm,
+    and every arm reads the same number (and the same opening)."""
+    n = min(spec["digests"], spec["seeds_per_generation"])
+    split = fs.rival is not None and spec["arm"] != "sham"
+    shares = [(fs.current, fs.pool, (n + 1) // 2), (fs.rival, fs.rival_pool, n // 2)] if split else \
+        [(fs.current, fs.pool, n)]
+    return [(vid, _digest_folders(pool, k, random.Random(f"{spec['name']}|digests|{g}|{key}|{vid}")))
+            for vid, pool, k in shares]
+
+
 def _write(spec, state, g, writer_factory, tracker, save):
-    """One revision per firm, from digests of episodes it played with its current version, each kept (`save`) as
-    soon as it is written, so a resume writes only the firms still to write. Returns {firm key: why} for the firms
-    whose writer gave no usable revision."""
+    """One revision per firm, from digests of its recent plays (_digest_plan), each kept (`save`) as soon as it is
+    written, so a resume writes only the firms still to write. Returns {firm key: why} for the firms whose writer
+    gave no usable revision."""
     reply_tokens = 0 if spec["writer"] == "mock" else resolve_writer(spec["writer"], _writer_llm(spec))["max_tokens"]
+    dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
     for firm in design.FIRMS:
         if firm_key(firm) in state.written:
             continue
         fs = state.firms[firm_key(firm)]
-        chosen = _digest_folders(fs.pool, spec["digests"], random.Random(f"{spec['name']}|digests|{g}|{firm_key(firm)}"))
-        eps = [load_episode(folder) for folder in chosen]
-        dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
-        digests = [build_digest(ep, ep.id_of(*firm), dcfg) for ep in eps]
-        rules = rules_text(eps[0], eps[0].id_of(*firm))
+        plan = _digest_plan(spec, fs, g, firm_key(firm))
+        eps = [(vid, load_episode(folder)) for vid, folders in plan for folder in folders]
+        digests = [(vid, build_digest(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]
+        rules = rules_text(eps[0][1], eps[0][1].id_of(*firm))
         current = fs.version(fs.current).text
-        result = revise(writer_factory(firm, g, tracker), rules, current, fs.history(), digests, cap=CAP,
-                        arm=spec["arm"], loss_weight=spec["loss_weight"],
+        result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
+                        arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
-        _save_writer_record(spec, g, firm, chosen, result)
+        _save_writer_record(spec, g, firm, fs.current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -305,12 +329,13 @@ def _digest_folders(pool, k, rng):
     return sorted((first + rest)[:k])
 
 
-def _save_writer_record(spec, g, firm, chosen, result):
-    """The writer's full requests and replies, for audit."""
+def _save_writer_record(spec, g, firm, current, plan, result):
+    """The writer's full requests and replies, for audit, with the episodes of each version's digests."""
     folder = os.path.join(spec["out"], spec["name"], f"g{g:02d}", "writer")
     os.makedirs(folder, exist_ok=True)
+    digests_from = [{"version": vid, "current": vid == current, "episodes": folders} for vid, folders in plan]
     with open(os.path.join(folder, f"{firm_key(firm)}.yaml"), "w", encoding="utf-8") as f:
-        yaml.safe_dump({"digests_from": chosen, "ok": result.ok, "instructions": result.instructions,
+        yaml.safe_dump({"digests_from": digests_from, "ok": result.ok, "instructions": result.instructions,
                         "rationale": result.rationale, "attempts": result.attempts}, f, allow_unicode=True,
                        sort_keys=False, width=120)
 

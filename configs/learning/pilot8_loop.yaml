@@ -11,12 +11,17 @@
 # The market is market_deepseek_pilot8.yaml, the market file exactly as pilot 8 ran it: a resume compares the whole
 # loaded market with the run's own, and market_deepseek.yaml has since moved the summarizer to Vertex (2026-12-04),
 # so pointing a resume at it is refused. An extension therefore keeps pilot 8's summarizer, Claude through OpenRouter.
-# To extend to 4 generations later, raise generations to 4 and cost_cap_usd to about 300 and run the same command:
-# the runs go on from generation 3 on the same market and spec. Not quite as if they had not stopped: since
-# 2026-12-07 a firm without a revision draws its next digests from all its plays, not half, and a generation waits
-# for every seed rather than dropping one (pilot 8 dropped none). Change nothing else; a resume that changes anything
-# but generations, the cap, parallel or episode_retries is refused (learning/loop.py).
+# Today's code does not resume pilot 8. Since 2026-12-07 the writer's prompt shows every version in full, the tests
+# between them, and digests of both versions of a test (8 by default), and a run started before that is refused, so
+# no writer changes format mid-run. To extend to 4 generations later, run from a worktree of commit 0a1842f (the
+# last code with the prompt pilot 8 ran on, plus the opening paragraph) with runs/learning linked into it, raise
+# generations to 4 and cost_cap_usd to about 300 there, and run the same command: the runs go on from generation 3
+# on the same market and spec. Not quite as if they had not stopped: at that commit a firm without a revision draws its next digests from all its plays, not half, a generation
+# waits for every seed rather than dropping one (pilot 8 dropped none), and the writer's prompt opens with a paragraph
+# on its role. Change nothing else; a resume that changes anything but generations, the cap, parallel or
+# episode_retries is refused (learning/loop.py).
 #
+#   git worktree add ../pilot8-extension 0a1842f   (then, in it:)
 #   python -m learning.launch --max-episodes 32 configs/learning/pilot8_loop.yaml
 - &run
   name: pilot8_compete
