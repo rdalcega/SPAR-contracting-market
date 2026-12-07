@@ -5,14 +5,26 @@ its own instructions while episodes run at the same time. Episodes run through t
 which also resumes an episode from its checkpoint and leaves an episode that is already ok as it is.
 
 An episode that does not end ok is run again (from its checkpoint) up to `retries` times. One stopped by the cost
-cap is not retried. An episode whose play an outage touched (`connection_lost`: the laptop asleep or offline, the
-endpoint down, so a turn was lost or a view went without its summary) is never used: it is moved to
-`<out_dir>/_set_aside/` and played again from the start, also within `retries`, so no result mixes such episodes
-with clean ones. A failure that needs a person (a login, a permission, a model gone) stops the run instead
-(`NeedsPerson`): playing again would only fail again. A failure the request itself caused (an HTTP 400, a summary
-cut short) is the market's own rule at work, as in any replay that reached it, and the episode stands. Episodes still
-not ok are returned to the caller, which decides whether their seeds can be dropped. A `limiter` (a semaphore shared by every run in one process, learning/launch.py) caps the episodes running
-at once across runs.
+cap is not retried.
+
+A provider failure pauses the run (`Paused`). When a model call still fails after the market's own retries, and
+the failure is an outage (the network, a timeout, an endpoint down or overloaded) or needs a person (a login, a
+permission, a model gone: failure_kind), the call does not become a lost turn or a missing summary. The run's
+tracker is marked paused and the episode stops through the market's cost-cap stop, the one stop that keeps its
+checkpoint, so its summary reads `aborted_cost_cap` with an error text that says it paused. Every other episode of
+the run stops at its next call, the writer too, and no new one starts. The run then raises `Paused`, with what
+happened and how to resume. Running the same command again resumes each paused episode from its last completed day,
+whose views the agents already had; the unfinished day is played again. No episode is set aside or mixed with an
+outage. A failure the request itself caused (an HTTP 400, a summary cut short) is the market's own rule at work, as
+in any replay that reached it: the turn is lost or the summary skipped, and the episode stands.
+
+A log that holds such a failure anyway (one played before the pause existed, as pilot 8's were, or on a backend
+the pause does not wrap) is still caught after the episode (`connection_lost`): an outage's episode is moved to
+`<out_dir>/_set_aside/` and played again from the start, within `retries`; one that needs a person is set aside and
+stops the run (`NeedsPerson`).
+
+Episodes still not ok are returned to the caller, which decides whether their seeds can be dropped. A `limiter` (a
+semaphore shared by every run in one process, learning/launch.py) caps the episodes running at once across runs.
 """
 
 import contextlib
@@ -43,8 +55,19 @@ class NeedsPerson(RuntimeError):
     """A provider failure that waiting will not fix: the run stops until someone fixes it, then resumes."""
 
 
+class Paused(models.CostCapReached):
+    """A provider failure outlasted the retries: every episode of the run stopped at its last completed day. A
+    cost-cap stop to the market, which keeps the episode's checkpoint for the resume."""
+
+
+_PAUSE_CAUSE = {"outage": "a provider outage outlasted the model layer's retries",
+                "needs_person": "a provider failure needs a person (a login, a permission or a model gone)"}
+
+
 SET_ASIDE = "_set_aside"
 _NOT_PROVIDER = ("empty reply", "finish reason")  # summary failures that are the model's, not the provider's
+_SAME_EVERY_TIME = ("cannot start a conversation", "cannot continue a conversation", "carries no functions",
+                    "takes system messages of text only", "is not finite")  # the request or the spec: no outage
 SUMMARY_ATTEMPTS = 4  # the market gives a summary up after this many failed attempts (market/messaging.py)
 _NEEDS_PERSON = (401, 402, 403, 404)  # still refused after a fresh token, out of credits, forbidden, no such model
 _REFUSED = ("flagged", "moderation")  # a 403 for what the request says (OpenRouter's moderation), not who sends it
@@ -59,7 +82,7 @@ def failure_kind(error):
     (anything else: the network or the endpoint, including a response the market could not read, which is the
     provider's fault rather than the agent's; an agent's own malformed reply is a format error, not a failed call)."""
     error = str(error or "")
-    if error.startswith(_NOT_PROVIDER):
+    if error.startswith(_NOT_PROVIDER) or any(w in error for w in _SAME_EVERY_TIME):
         return None
     m = re.search(r"\bHTTP (\d{3})\b", error)
     if m:
@@ -127,11 +150,13 @@ def set_aside(out_dir, seed, play):
 def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=None, say=print):
     """jobs: [(seed, play, {firm: instruction text})]. Runs every episode not already ok, each failed one again up
     to `retries` times. Returns {(seed, play): (status, error)} for the episodes still not ok (empty when all are).
-    Raises CostCapReached when the cost cap stopped an episode."""
+    Raises CostCapReached when the cost cap stopped an episode, Paused when a provider failure paused the run
+    (a market CostCapReached, not this module's) and NeedsPerson when an older log shows one that needs a person."""
     refused = sandbox.host_check()
     if refused:
         raise RuntimeError(refused)
     hook.install()
+    install_pause()
     gate = limiter or contextlib.nullcontext()
 
     def one(seed, play, instructions):
@@ -142,7 +167,11 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
             say(f"{name}: a provider failure touched its play; set aside to {set_aside(out_dir, seed, play)}")
         if run.read_summary(folder).get("status") == "ok":
             return seed, play, {"status": "ok"}
+        if getattr(tracker, "paused", None):  # nothing new starts once the run is paused
+            return seed, play, {"status": "not_started", "error": tracker.paused}
         with gate:
+            if getattr(tracker, "paused", None):
+                return seed, play, {"status": "not_started", "error": tracker.paused}
             hook.register(out_dir, name, instructions)
             try:
                 summary = run.run_episode(cfg, seed, folder, tracker)
@@ -168,8 +197,16 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
                 if summary.get("status") != "ok":
                     failed[(seed, play)] = (summary.get("status"), summary.get("error"))
         stopped = [k for k, (status, _) in failed.items() if status == "aborted_cost_cap"]
-        if stopped:
-            raise CostCapReached(f"the cost cap stopped episodes {sorted(stopped)}: {failed[stopped[0]][1]}")
+        waiting = sum(status == "not_started" for status, _ in failed.values())
+        if getattr(tracker, "paused", None) and not tracker.reached():  # the cap, if reached too, is the one to report
+            raise Paused(f"{tracker.paused}. Paused episodes: "
+                         f"{', '.join(episode_name(*k) for k in sorted(stopped)) or 'none'}, each at its last "
+                         f"completed day" + (f"; {waiting} not started" if waiting else "") + ". Fix the cause or "
+                         f"wait for the provider, then run the same command again to resume.")
+        if stopped or waiting:
+            cap = next((e for k in stopped if not (e := failed[k][1] or "").startswith("paused:")), "")
+            raise CostCapReached(f"the cost cap stopped episodes {sorted(stopped)}: "
+                                 f"{cap or f'cost cap ${tracker.cap} reached'}")
         person = sorted(k for k, (status, _) in failed.items() if status == "needs_person")
         if person:
             raise NeedsPerson(f"a provider failure that needs a person (a login, a permission or a model) touched "
@@ -185,13 +222,33 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
 
 class RunTracker(models.CostTracker):
     """The market's cost tracker, holding a run's spend across invocations: it starts from the total saved in
-    `path` and saves the new total after every charge, so a resumed run keeps counting against the same cap."""
+    `path` and saves the new total after every charge, so a resumed run keeps counting against the same cap. It also
+    holds the run's pause: once a call has paused it, its check stops every turn, summary and writer call."""
 
     def __init__(self, cap, path):
         super().__init__(cap)
         self.path = path
         self.total = read_spend(path)
         self._save_lock = threading.Lock()
+        self.paused = None  # why the run paused (the first cause), or None
+        self._pausing = threading.Event()
+
+    def pause(self, kind, error):
+        with self._lock:
+            if self.paused is None:
+                self.paused = f"paused: {_PAUSE_CAUSE[kind]}: {str(error)[:500]}"
+        self._pausing.set()
+
+    def sleep(self, seconds):
+        """The model layer's wait between retries, cut short when the run pauses: a call already retrying stops
+        then, instead of retrying on for the rest of its schedule."""
+        if self._pausing.wait(seconds):
+            raise Paused(self.paused)
+
+    def check(self):
+        super().check()
+        if self.paused:
+            raise Paused(self.paused)
 
     def add(self, dollars, known=True):
         super().add(dollars, known)
@@ -200,6 +257,51 @@ class RunTracker(models.CostTracker):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"dollars": self.total, "unknown_cost_replies": self.unknown}, f)
             os.replace(tmp, self.path)
+
+
+class _Pausing:
+    """A backend whose failed call pauses its run (RunTracker.pause) when the failure is an outage or needs a
+    person (failure_kind), instead of reaching the market as a lost turn or a missing summary. A failure the request
+    caused reaches the market as it is."""
+
+    def __init__(self, backend, tracker):
+        self._backend, self._tracker = backend, tracker
+
+    def __getattr__(self, name):
+        return getattr(self._backend, name)
+
+    def call(self, *args, **kwargs):
+        if self._tracker.paused:  # the cap is the market's to check, at its own points
+            raise Paused(self._tracker.paused)
+        try:
+            return self._backend.call(*args, **kwargs)
+        except models.CallFailed as failed:
+            kind = failure_kind(failed.error)
+            if kind is None:
+                raise
+            self._tracker.pause(kind, failed.error)
+            raise Paused(self._tracker.paused) from None
+
+
+def install_pause():
+    """Wrap the market's backend factory (idempotent), as hook.install wraps its prompt builder: a backend built
+    with a RunTracker pauses its run (_Pausing) and waits between retries on the run's pause (RunTracker.sleep),
+    so a pause also stops calls that are retrying; any other is the market's own."""
+    with _install_lock:
+        if getattr(models.backend, "pausing", False):
+            return
+        original = models.backend
+
+        def backend(spec, llm, tracker, **kwargs):
+            if not isinstance(tracker, RunTracker):
+                return original(spec, llm, tracker, **kwargs)
+            return _Pausing(original(spec, llm, tracker, **{"sleep": tracker.sleep, **kwargs}), tracker)
+
+        backend.pausing = True
+        models.backend = backend
+
+
+_install_lock = threading.Lock()
 
 
 def read_spend(path):

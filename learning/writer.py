@@ -23,6 +23,7 @@ from market import config as market_config
 from market import models, turns
 
 from . import hook
+from .episodes import install_pause
 from .anonymize import ID, Anonymizer
 from .objective import LOSS_WEIGHT, MARKET_ARMS, request_goal
 
@@ -152,6 +153,7 @@ def model_writer(spec, llm, tracker):
     """A writer on a real model, through the market's model layer (same retries, costs and cost cap). `spec` is a
     model spec as in the market's config (for example the agents' own). complete(messages) returns the model's
     Reply, so revise keeps its reasoning."""
+    install_pause()  # the writer pauses with the run's episodes
     backend = models.backend(resolve_writer(spec, llm), llm, tracker)
 
     def complete(msgs):

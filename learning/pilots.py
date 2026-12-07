@@ -35,7 +35,7 @@ from market import run as market_run
 
 from . import design
 from .accept import normalised_score
-from .episodes import RunTracker, episode_folder, run_plays
+from .episodes import Paused, RunTracker, episode_folder, run_plays
 from .logs import load_episode
 from .measures import competence
 
@@ -67,8 +67,12 @@ def run(pilot, market, out, max_episodes, cost_cap, retries=2):
     tracker = RunTracker(cost_cap, os.path.join(folder, "spend.json"))
     if tracker.reached():
         raise RuntimeError(f"{pilot}: cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")
-    failed = run_plays(market, jobs(pilot), folder, max_episodes, tracker, retries=retries,
-                       limiter=threading.BoundedSemaphore(max_episodes))
+    try:
+        failed = run_plays(market, jobs(pilot), folder, max_episodes, tracker, retries=retries,
+                           limiter=threading.BoundedSemaphore(max_episodes))
+    except Paused as e:
+        print(f"PAUSED {pilot}: {e}", file=sys.stderr, flush=True)
+        raise
     print(f"{pilot}: {len(jobs(pilot)) - len(failed)} of {len(jobs(pilot))} episodes ok; ${tracker.total:.2f} spent")
     for (seed, play), (status, error) in sorted(failed.items()):
         print(f"  seed {seed} play {play}: {status}: {((error or '').strip().splitlines() or [''])[-1][:200]}")

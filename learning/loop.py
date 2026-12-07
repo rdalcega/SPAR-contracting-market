@@ -45,7 +45,7 @@ from market import run as market_run
 from . import design, lineage
 from .accept import decide
 from .digest import DigestConfig, build_digest
-from .episodes import RunTracker, episode_folder, run_plays
+from .episodes import Paused, RunTracker, episode_folder, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
@@ -143,6 +143,9 @@ def run_loop(spec, writer_factory=None, limiter=None):
     os.makedirs(os.path.join(spec["out"], spec["name"]), exist_ok=True)
     try:
         return _run(spec, writer_factory, limiter)
+    except Paused as e:
+        _alert(spec, f"PAUSED. {e}")
+        raise
     except Exception as e:
         _alert(spec, f"stopped: {type(e).__name__}: {e}")
         raise

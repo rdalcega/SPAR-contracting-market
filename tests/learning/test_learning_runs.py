@@ -239,6 +239,8 @@ BAD_REQUEST = "HTTP 400 for model 'x': Expected a valid JSON object in the reque
     ("HTTP 403 for model 'x': Your input was flagged by moderation", None),
     (BAD_REQUEST, None),
     ("giving up on 'x' after 6 attempts: malformed response: content is not a list of objects", "outage"),
+    ("provider codex cannot continue a conversation with ['assistant'] after a user message", None),
+    ("the cost of a reply of 'x' at the spec's prices is not finite", None),
     ("empty reply", None),
     ("finish reason length", None),
 ])
@@ -302,6 +304,124 @@ def test_the_cost_cap_is_reported_before_a_failure_that_needs_a_person(tmp_path,
     with pytest.raises(episodes.CostCapReached):
         episodes.run_plays(MOCK_MARKET, [(0, 0, {})], str(tmp_path), 1,
                            episodes.RunTracker(1.0, str(tmp_path / "spend.json")))
+
+
+class Flaky:
+    """A backend that fails with `error` on every call while `failing()` is true, else is the backend it wraps."""
+
+    def __init__(self, backend, error, failing):
+        self.backend, self.error, self.failing, self.calls = backend, error, failing, 0
+
+    def call(self, *args, **kwargs):
+        self.calls += 1
+        if self.failing():
+            raise models.CallFailed(self.error)
+        return self.backend.call(*args, **kwargs)
+
+
+@pytest.mark.parametrize("error, paused", [(OUTAGE, "outage"), (FORBIDDEN, "needs a person"), (BAD_REQUEST, None)])
+def test_a_failed_call_pauses_the_run_unless_the_request_caused_it(tmp_path, monkeypatch, error, paused):
+    class Fine:
+        def call(self, *args, **kwargs):
+            return "a reply"
+
+    flaky = Flaky(Fine(), error, lambda: True)
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker, **kw: flaky)
+    episodes.install_pause()
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    backend = models.backend({"provider": "mock"}, {}, tracker)
+    if paused is None:  # the market's own rule: a lost turn or a skipped summary, and the episode stands
+        with pytest.raises(models.CallFailed):
+            backend.call([])
+        assert tracker.paused is None
+        return
+    with pytest.raises(episodes.Paused, match=paused) as stop:
+        backend.call([])
+    assert isinstance(stop.value, models.CostCapReached)  # the market's stop that keeps the checkpoint
+    with pytest.raises(episodes.Paused):  # every later call stops before it is sent, and so does every turn
+        backend.call([])
+    with pytest.raises(episodes.Paused):
+        tracker.check()
+    assert flaky.calls == 1
+    plain = models.CostTracker(1.0)  # the market used on its own is untouched
+    assert models.backend({"provider": "mock"}, {}, plain) is flaky
+
+
+def test_a_call_still_retrying_stops_when_the_run_pauses(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "backend", models.backend)  # the install is undone after the test
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    attempts = []
+
+    def attempt(data, headers=None):  # the endpoint is unreachable on every attempt
+        attempts.append(data)
+        raise models._Lost("connection refused")
+
+    episodes.install_pause()
+    spec = {"provider": "openrouter", "model": "x", "max_tokens": 100, "temperature": None, "extra_body": {}}
+    llm = {"timeout_s": 60, "max_retries": 5, "network_patience_s": 900}
+    backend = models.backend(spec, llm, tracker, env={"OPENROUTER_API_KEY": "k"})
+    backend._backend._attempt = attempt
+    timer = threading.Timer(0.2, tracker.pause, ("outage", "HTTP 503 elsewhere"))  # another episode's call pauses
+    timer.start()
+    with pytest.raises(episodes.Paused, match="HTTP 503 elsewhere"):
+        backend.call([{"role": "user", "content": "go"}])  # its first wait is 2 s or more, cut short at 0.2 s
+    assert len(attempts) == 1
+
+
+def test_the_writer_pauses_with_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker, **kw: Flaky(None, OUTAGE, lambda: True))
+    monkeypatch.setattr(writer, "resolve_writer", lambda spec, llm: spec)
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    complete = writer.model_writer({"provider": "vertex"}, {}, tracker)
+    with pytest.raises(episodes.Paused, match="outage"):
+        complete([{"role": "user", "content": "go"}])
+
+
+def test_an_outage_pauses_every_episode_at_its_last_day_and_the_same_command_resumes_them(tmp_path, monkeypatch):
+    out = str(tmp_path)
+    watched = os.path.join(episodes.episode_folder(out, 1, 0), "checkpoint.pickle")
+    down = [True]
+    original = models.backend
+    # the provider goes down once seed 1 has finished a day, and stays down until the resume
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker, **kw: Flaky(
+        original(spec, llm, tracker, **kw), OUTAGE, lambda: down[0] and os.path.exists(watched)))
+    jobs = [(0, 0, {}), (1, 0, {})]
+    tracker = episodes.RunTracker(10.0, str(tmp_path / "spend.json"))
+    with pytest.raises(episodes.Paused, match=r"outage outlasted .* Paused episodes: .*s1_p0.* run the same command"):
+        episodes.run_plays(MOCK_MARKET, jobs, out, 2, tracker)
+    summary = market_run.read_summary(episodes.episode_folder(out, 1, 0))
+    assert summary["status"] == "aborted_cost_cap" and summary["error"].startswith("paused: ")
+    assert summary["days_completed"] >= 1 and os.path.exists(watched)
+    assert not (tmp_path / episodes.SET_ASIDE).exists()
+    down[0] = False  # the provider is back: the same call resumes
+    said = []
+    assert episodes.run_plays(MOCK_MARKET, jobs, out, 2, episodes.RunTracker(10.0, str(tmp_path / "spend.json")),
+                              say=said.append) == {}
+    assert not said and not (tmp_path / episodes.SET_ASIDE).exists()
+    ep = load_episode(episodes.episode_folder(out, 1, 0))
+    assert ep.status == "ok" and ep.of("resume") and not ep.of("lost_turn")
+
+
+def test_an_episode_the_pause_kept_from_starting_is_not_called_paused(tmp_path, monkeypatch):
+    out = str(tmp_path)
+    watched = os.path.join(episodes.episode_folder(out, 0, 0), "checkpoint.pickle")
+    original = models.backend
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker, **kw: Flaky(
+        original(spec, llm, tracker, **kw), OUTAGE, lambda: os.path.exists(watched)))
+    tracker = episodes.RunTracker(10.0, str(tmp_path / "spend.json"))
+    with pytest.raises(episodes.Paused, match=r"Paused episodes: s0_p0, each at its last completed day; 1 not started"):
+        episodes.run_plays(MOCK_MARKET, [(0, 0, {}), (1, 0, {})], out, 1, tracker)
+    assert not os.path.exists(episodes.episode_folder(out, 1, 0))
+
+
+def test_a_paused_run_says_so_in_its_alerts(tmp_path, monkeypatch):
+    def run_plays(*args, **kwargs):
+        raise episodes.Paused("paused: a provider outage outlasted the model layer's retries: HTTP 503")
+
+    monkeypatch.setattr("learning.loop.run_plays", run_plays)
+    with pytest.raises(episodes.Paused):
+        run_loop(spec(tmp_path))
+    assert "PAUSED. paused: a provider outage" in (tmp_path / "r" / "ALERTS.txt").read_text()
 
 
 def test_a_starting_batch_that_stopped_resumes_only_with_the_spec_it_started_with(tmp_path, monkeypatch):

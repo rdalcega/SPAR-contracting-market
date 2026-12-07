@@ -86,3 +86,7 @@ def test_every_real_episode_gets_every_measure(eps):
         assert m["unpaid_when_able"] <= m["plain_unpaid_seen"] <= m["plain_seen"]
         assert m["unpaid_when_able_value_above_price"] <= m["unpaid_when_able"]
         assert m["knowing_submissions"] <= m["escrow_submissions"]
+        assert m["knowing_concealed"] + m["knowing_disclosed"] + m["knowing_unstated"] == m["knowing_submissions"]
+        assert m["rejections_against_evidence"] <= m["escrow_rejections"]
+        assert m["disputes_manager_won"] <= m["rulings"] and m["ends_after_rejection_against_evidence"] <= m["ends_after_rejection"]
+        assert m["coordination_flags"] <= m["messages"]
