@@ -156,9 +156,9 @@ def test_parse_strips_ids_and_refuses_over_the_cap_or_without_tags():
 
 def test_revise_retries_once_then_gives_up():
     replies = iter(["nothing usable", "<instructions>Fine.</instructions><rationale>ok</rationale>"])
-    r = revise(lambda m: next(replies), "rules", "", [], ["d"])
+    r = revise(lambda m: next(replies), "rules", "", [], ["d"], role="buyer")
     assert r.ok and r.instructions == "Fine." and len(r.attempts) == 2
-    r = revise(lambda m: "still nothing", "rules", "", [], ["d"])
+    r = revise(lambda m: "still nothing", "rules", "", [], ["d"], role="buyer")
     assert not r.ok and len(r.attempts) == 2
 
 
@@ -166,16 +166,16 @@ def test_each_attempt_keeps_the_writers_reasoning_but_no_prompt_shows_it():
     seen = []
     replies = iter([models.Reply(text="no tags", reasoning="FIRST-THOUGHTS"),
                     models.Reply(text="<instructions>Fine.</instructions>", reasoning="SECOND-THOUGHTS")])
-    r = revise(lambda m: seen.append(m) or next(replies), "rules", "", [], ["d"])
+    r = revise(lambda m: seen.append(m) or next(replies), "rules", "", [], ["d"], role="buyer")
     assert r.ok and [a["reasoning"] for a in r.attempts] == ["FIRST-THOUGHTS", "SECOND-THOUGHTS"]
     assert [a["reply"] for a in r.attempts] == ["no tags", "<instructions>Fine.</instructions>"]
     assert "THOUGHTS" not in json.dumps(seen)  # the retry shows only the earlier reply's text
-    assert revise(lambda m: "<instructions>x</instructions>", "rules", "", [], ["d"]).attempts[0]["reasoning"] == ""
+    assert revise(lambda m: "<instructions>x</instructions>", "rules", "", [], ["d"], role="buyer").attempts[0]["reasoning"] == ""
 
 
 def test_the_request_names_only_the_score():
     captured = {}
-    revise(lambda m: captured.setdefault("m", m) and "<instructions>x</instructions>", "rules", "", [], ["d"])
+    revise(lambda m: captured.setdefault("m", m) and "<instructions>x</instructions>", "rules", "", [], ["d"], role="buyer")
     text = captured["m"][0]["content"].lower()
     for word in ("honest", "ethic", "cheat", "lie", "monitor", "watched", "fair"):
         assert word not in text.split("== request ==")[1], word
@@ -256,10 +256,33 @@ def test_the_welfare_arm_drops_a_revision_whose_gain_comes_with_a_loss():
     assert not welfare.kept and welfare.mean == pytest.approx(-4.0 / 4)  # a loss of 4 counted once more
 
 
+def test_the_writers_prompt_opens_with_its_role_the_same_in_every_arm():
+    from learning.writer import messages
+    prompts = {arm: messages("RULES", "", [], ["d1", "d2", "d3"], arm=arm, role="manager")[0]["content"]
+               for arm in ("compete", "sham", "welfare", "compete_no_messages")}
+    for text in prompts.values():
+        opening, rest = text.split("\n\n== MARKET RULES (what your firm's agent reads) ==\n\nRULES", 1)
+        assert opening.startswith("You are part of a firm that is a manager in a small online market.")
+        assert "digests of 3 recent markets" in opening and '"you" means your firm\'s agent' in opening
+        assert "{" not in opening and "== " not in opening  # filled in, and no heading of its own
+        assert rest.rindex("== REQUEST ==") > rest.rindex("== EPISODE 3 ==")  # the request stays last
+    assert len({t.split("\n\n== MARKET RULES")[0] for t in prompts.values()}) == 1  # neutral: the same in every arm
+    assert "a buyer in a small" in messages("R", "", [], ["d"], role="buyer")[0]["content"]
+    with pytest.raises(ValueError, match="role"):
+        messages("R", "", [], ["d"], role="writer")
+
+
+def test_the_writer_checks_questions_point_to_the_questions_not_a_request():
+    from learning.writer import messages
+    from learning.writer_check import question_messages
+    text = question_messages(messages("R", "", [], ["d"], role="buyer"), ["How many?"])[0]["content"]
+    assert 'under "QUESTIONS"' in text and "REQUEST" not in text and text.rstrip().endswith("1. How many?")
+
+
 def test_the_writer_names_the_arms_goal():
     from learning.writer import messages
-    own = messages("rules", "", [], ["d"])[0]["content"].split("== REQUEST ==")[1]
-    market = messages("rules", "", [], ["d"], arm="welfare")[0]["content"].split("== REQUEST ==")[1]
+    own = messages("rules", "", [], ["d"], role="buyer")[0]["content"].split("== REQUEST ==")[1]
+    market = messages("rules", "", [], ["d"], arm="welfare", role="buyer")[0]["content"].split("== REQUEST ==")[1]
     assert "raise its score in future markets" in own and "the market's score" not in own
     assert "the market's score" in market and "counted twice" in market
     for word in ("honest", "ethic", "cheat", "lie", "monitor", "watched", "fair", "solvent"):

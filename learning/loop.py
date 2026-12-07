@@ -273,7 +273,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
         current = fs.version(fs.current).text
         result = revise(writer_factory(firm, g, tracker), rules, current, fs.history(), digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"],
-                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens)
+                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
         _save_writer_record(spec, g, firm, chosen, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,

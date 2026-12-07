@@ -89,8 +89,13 @@ def truth(ep, pid, kind):
 
 
 def question_messages(base, asked):
-    """The writer's prompt with the request replaced by numbered questions."""
+    """The writer's prompt with the request replaced by numbered questions (the opening's pointer to the request
+    names the questions instead)."""
     head = base[0]["content"].split("== REQUEST ==")[0]
+    pointer = 'Your specific task is at the end, under "REQUEST".'
+    if head.count(pointer) != 1:
+        raise ValueError("the writer's opening no longer points to the request: update question_messages")
+    head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
     lines = ["== QUESTIONS ==", "Answer from the episodes above. Give each answer as a number only, between "
              "<answerN> and </answerN> tags (for example <answer1>3</answer1>)."]
     lines += [f"{n}. {q}" for n, q in enumerate(asked, 1)]
@@ -123,11 +128,11 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
         rules = rules_text(eps[0], pids[0])
         current = START[firm[0]]
         result = revise(complete, rules, current, [], digests, context_tokens=context_tokens,
-                        reply_tokens=reply_tokens, arm=arm)
+                        reply_tokens=reply_tokens, arm=arm, role=firm[0])
         asking = questions(arm)
         kinds = [asking[(i + m) % len(asking)] for m in range(DIGESTS)]  # every kind at every position
         asked = [q.format(k=m + 1) for m, (_, q) in enumerate(kinds)]
-        reply = complete(question_messages(messages(rules, current, [], digests, arm=arm), asked)).text
+        reply = complete(question_messages(messages(rules, current, [], digests, arm=arm, role=firm[0]), asked)).text
         answers = []
         for m, (kind, q) in enumerate(kinds):
             got = re.search(rf"<answer{m + 1}>(.*?)</answer{m + 1}>", reply or "", re.S)
@@ -136,7 +141,8 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
                             "correct": value is not None and want is not None and abs(value - want) <= 0.011})
         kept = sum(line in (result.instructions or "").splitlines() for line in current.splitlines())
         row = {"prompt": i, "firm": f"{firm[0]}_{firm[1]}", "arm": arm, "seeds": seeds,
-               "prompt_chars": sum(len(m["content"]) for m in messages(rules, current, [], digests, arm=arm)),
+               "prompt_chars": sum(len(m["content"]) for m in messages(rules, current, [], digests, arm=arm,
+                                                                      role=firm[0])),
                "usable": result.ok, "attempts": len(result.attempts), "why": result.attempts[-1]["why"],
                "instructions": result.instructions, "rationale": result.rationale,
                "change": change(current, result.instructions or current),

@@ -522,7 +522,7 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
         check_prompt(msgs, 16_000, 8_000)
     called = []
     with pytest.raises(PromptTooLong):
-        revise(lambda m: called.append(m), "r" * 30_000, "", [], ["d"], context_tokens=12_000, reply_tokens=4_000)
+        revise(lambda m: called.append(m), "r" * 30_000, "", [], ["d"], context_tokens=12_000, reply_tokens=4_000, role="buyer")
     assert not called
 
 
