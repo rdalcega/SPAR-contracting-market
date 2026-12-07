@@ -5,16 +5,20 @@ its own instructions while episodes run at the same time. Episodes run through t
 which also resumes an episode from its checkpoint and leaves an episode that is already ok as it is.
 
 An episode that does not end ok is run again (from its checkpoint) up to `retries` times. One stopped by the cost
-cap is not retried. An episode whose play a provider failure touched (`connection_lost`: the laptop asleep or
-offline, the endpoint down) is never used: it is moved to `<out_dir>/_set_aside/` and played again from the start,
-also within `retries`, so no result mixes such episodes with clean ones. Episodes still not ok are returned to the
-caller, which decides whether their seeds can be dropped. A `limiter` (a semaphore shared by every run in one process, learning/launch.py) caps the episodes running
+cap is not retried. An episode whose play an outage touched (`connection_lost`: the laptop asleep or offline, the
+endpoint down, so a turn was lost or a view went without its summary) is never used: it is moved to
+`<out_dir>/_set_aside/` and played again from the start, also within `retries`, so no result mixes such episodes
+with clean ones. A failure that needs a person (a login, a permission, a model gone) stops the run instead
+(`NeedsPerson`): playing again would only fail again. A failure the request itself caused (an HTTP 400, a summary
+cut short) is the market's own rule at work, as in any replay that reached it, and the episode stands. Episodes still
+not ok are returned to the caller, which decides whether their seeds can be dropped. A `limiter` (a semaphore shared by every run in one process, learning/launch.py) caps the episodes running
 at once across runs.
 """
 
 import contextlib
 import json
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -35,26 +39,77 @@ class CostCapReached(RuntimeError):
     pass
 
 
+class NeedsPerson(RuntimeError):
+    """A provider failure that waiting will not fix: the run stops until someone fixes it, then resumes."""
+
+
 SET_ASIDE = "_set_aside"
-_NOT_PROVIDER = ("empty reply", "finish reason")  # summary failures that are the model's, not the connection's
+_NOT_PROVIDER = ("empty reply", "finish reason")  # summary failures that are the model's, not the provider's
+SUMMARY_ATTEMPTS = 4  # the market gives a summary up after this many failed attempts (market/messaging.py)
+_NEEDS_PERSON = (401, 402, 403, 404)  # still refused after a fresh token, out of credits, forbidden, no such model
+_REFUSED = ("flagged", "moderation")  # a 403 for what the request says (OpenRouter's moderation), not who sends it
+_LOGIN = ("reauth", "auth login", "active account", "credentialed account", "invalid_grant")  # gcloud: log in again
+_RETRIED = (408, 409, 425, 429)  # with every 5xx, what the market retries (market/models.py)
+
+
+def failure_kind(error):
+    """What a failed model call's error text says: 'needs_person' (a login, a permission or a model gone: waiting
+    will not fix it), None (the model or the request itself: a summary cut short or empty, or an HTTP 4xx the market
+    does not retry, which this request gets however often it is sent, as in any replay that reached it) or 'outage'
+    (anything else: the network or the endpoint, including a response the market could not read, which is the
+    provider's fault rather than the agent's; an agent's own malformed reply is a format error, not a failed call)."""
+    error = str(error or "")
+    if error.startswith(_NOT_PROVIDER):
+        return None
+    m = re.search(r"\bHTTP (\d{3})\b", error)
+    if m:
+        status = int(m[1])
+        if status == 403 and any(w in error.lower() for w in _REFUSED):
+            return None
+        if status in _NEEDS_PERSON:
+            return "needs_person"
+        return "outage" if status in _RETRIED or status >= 500 else None
+    if "gcloud" in error and any(w in error.lower() for w in _LOGIN):  # no token, and only a new login gives one;
+        return "needs_person"  # gcloud failing for want of a network is an outage like any other
+    return "outage"
+
+
+def provider_failure(folder):
+    """(kind, error) of the worst provider failure that touched the episode's play, or (None, None): 'needs_person'
+    before 'outage' (failure_kind). A turn counts when it was lost to a failed model call. A summary counts only
+    when all its attempts failed, so a view went without it; failed attempts a later one made up for touched
+    nothing."""
+    path = os.path.join(folder, "log.jsonl")
+    found = {}
+    if not os.path.exists(path):
+        return None, None
+    failing = {}  # (conversation, covers) -> the errors of its attempts since its last summary
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            if '"lost_turn"' not in line and '"summary' not in line:
+                continue
+            r = json.loads(line)
+            kind, key = r.get("type"), (json.dumps(r.get("conversation")), r.get("covers"))
+            if kind == "lost_turn" and r.get("reason") == "failed model call":
+                found.setdefault(failure_kind(r.get("error")), r.get("error"))
+            elif kind == "summary_failed":
+                errors = failing.setdefault(key, [])
+                errors.append(r.get("error"))
+                if len(errors) == SUMMARY_ATTEMPTS:  # given up: the view went without this summary
+                    for error in failing.pop(key):
+                        found.setdefault(failure_kind(error), error)
+            elif kind == "summary":
+                failing.pop(key, None)
+    for kind in ("needs_person", "outage"):
+        if kind in found:
+            return kind, found[kind]
+    return None, None
 
 
 def connection_lost(folder):
-    """Whether a provider failure touched the episode's play: a turn lost to a failed model call, or a summarizer
-    call that failed at the provider."""
-    path = os.path.join(folder, "log.jsonl")
-    if not os.path.exists(path):
-        return False
-    with open(path, encoding="ascii") as f:
-        for line in f:
-            if '"lost_turn"' not in line and '"summary_failed"' not in line:
-                continue
-            r = json.loads(line)
-            if r["type"] == "lost_turn" and r.get("reason") == "failed model call":
-                return True
-            if r["type"] == "summary_failed" and not str(r.get("error") or "").startswith(_NOT_PROVIDER):
-                return True
-    return False
+    """'needs_person' or 'outage' when a provider failure touched the episode's play (provider_failure), else
+    None."""
+    return provider_failure(folder)[0]
 
 
 def set_aside(out_dir, seed, play):
@@ -93,7 +148,13 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
                 summary = run.run_episode(cfg, seed, folder, tracker)
             finally:
                 hook.unregister(out_dir, name)
-        if summary.get("status") == "ok" and connection_lost(folder):
+        if summary.get("status") == "aborted_cost_cap":  # the cap's stop is the one to report
+            return seed, play, summary
+        kind, error = provider_failure(folder)
+        if kind == "needs_person":  # set aside now, played again when the run is resumed once someone has fixed it
+            dest = set_aside(out_dir, seed, play)
+            return seed, play, {"status": "needs_person", "error": f"{error} (set aside to {dest})"}
+        if summary.get("status") == "ok" and kind:
             dest = set_aside(out_dir, seed, play)
             return seed, play, {"status": "connection_lost", "error": f"set aside to {dest}"}
         return seed, play, summary
@@ -109,6 +170,10 @@ def run_plays(market_raw, jobs, out_dir, parallel, tracker, retries=2, limiter=N
         stopped = [k for k, (status, _) in failed.items() if status == "aborted_cost_cap"]
         if stopped:
             raise CostCapReached(f"the cost cap stopped episodes {sorted(stopped)}: {failed[stopped[0]][1]}")
+        person = sorted(k for k, (status, _) in failed.items() if status == "needs_person")
+        if person:
+            raise NeedsPerson(f"a provider failure that needs a person (a login, a permission or a model) touched "
+                              f"episodes {person}: {failed[person[0]][1]}. Fix it, then resume.")
         if not failed:
             break
         if attempt < retries:

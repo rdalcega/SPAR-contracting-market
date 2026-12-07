@@ -70,6 +70,8 @@ class RunState:
     step: str = "start"  # start | written | played | decided
     firms: dict = field(default_factory=lambda: {firm_key(f): FirmState() for f in FIRMS})
     log: list = field(default_factory=list)  # one entry per completed step
+    written: dict = field(default_factory=dict)  # firm key -> why it got no revision (None: it did), for the firms
+    # whose writer has finished in the generation being written; saved after each, so a resume writes only the rest
 
 
 def _firm(d):
@@ -88,4 +90,4 @@ def load(path):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
     return RunState(spec=d["spec"], generation=d["generation"], step=d["step"],
-                    firms={k: _firm(v) for k, v in d["firms"].items()}, log=d["log"])
+                    firms={k: _firm(v) for k, v in d["firms"].items()}, log=d["log"], written=d.get("written", {}))

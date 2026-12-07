@@ -7,12 +7,14 @@ import random
 import threading
 
 import pytest
+import yaml
 
-from learning import accept, design, episodes, hook, lineage
+from learning import accept, design, episodes, hook, lineage, writer
 from learning.launch import launch
 from learning.logs import load_episode
 from learning.loop import check_spec, run_loop
 from learning.writer import PromptTooLong, check_prompt, history_text, revise
+from market import models
 from market import run as market_run
 
 MOCK_MARKET = {"message_channels": "off", "models": {"buyers": {"provider": "mock"}, "managers": {"provider": "mock"}}}
@@ -186,15 +188,130 @@ def test_an_unfinished_or_finished_episode_already_touched_is_set_aside_before_i
     with open(os.path.join(folder, "log.jsonl"), "w", encoding="ascii") as f:
         f.write(json.dumps({"n": 0, "type": "summary_failed", "error": "finish reason length"}) + "\n")
     assert not episodes.connection_lost(folder)  # the model's failure, not the connection's
-    with open(os.path.join(folder, "log.jsonl"), "a", encoding="ascii") as f:
-        f.write(json.dumps({"n": 1, "type": "summary_failed", "error": "giving up on 'x' after 6 attempts"}) + "\n")
-    assert episodes.connection_lost(folder)
+    with open(os.path.join(folder, "log.jsonl"), "a", encoding="ascii") as f:  # given up: all its attempts failed
+        for n in range(1, 1 + episodes.SUMMARY_ATTEMPTS):
+            f.write(json.dumps({"n": n, "type": "summary_failed", "error": "giving up on 'x' after 6 attempts"}) + "\n")
+    assert episodes.connection_lost(folder) == "outage"
     said = []
     failed = episodes.run_plays(MOCK_MARKET, [(3, 1, {})], str(tmp_path), 1,
                                 episodes.RunTracker(1.0, str(tmp_path / "spend.json")), say=said.append)
     assert failed == {} and "set aside" in said[0]
     assert market_run.read_summary(folder)["status"] == "ok" and not episodes.connection_lost(folder)
     assert (tmp_path / episodes.SET_ASIDE / "s3_p1.1").is_dir()
+
+
+def write_log(folder, *records):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "log.jsonl"), "a", encoding="ascii") as f:
+        for n, r in enumerate(records):
+            f.write(json.dumps({"n": n, **r}) + "\n")
+
+
+def failed_summary(error, covers=12):
+    return {"type": "summary_failed", "conversation": ["B-1", "M-1"], "covers": covers, "error": error}
+
+
+def lost_turn(error):
+    return {"type": "lost_turn", "reason": "failed model call", "error": error}
+
+
+WRITTEN = {"type": "summary", "conversation": ["B-1", "M-1"], "covers": 12, "text": "a summary"}
+OUTAGE = "giving up on 'x' after 6 attempts: HTTP 503 for model 'x': overloaded"
+FORBIDDEN = "HTTP 403 for model 'x': permission denied"
+BAD_REQUEST = "HTTP 400 for model 'x': Expected a valid JSON object in the request"
+
+
+@pytest.mark.parametrize("error, kind", [
+    (OUTAGE, "outage"),
+    ("giving up on 'x' after 6 attempts: HTTP 429 for model 'x': slow down", "outage"),
+    ("giving up on 'x' after 6 attempts: no complete response within 300 s", "outage"),
+    ("giving up on 'x': no network for more than 900 s: ConnectionResetError: reset", "outage"),
+    ("giving up on 'x' after 6 attempts: provider error: {\"code\": 500}", "outage"),
+    ("HTTP 401 for model 'x': unauthenticated", "needs_person"),
+    (FORBIDDEN, "needs_person"),
+    ("HTTP 404 for model 'x': not found", "needs_person"),
+    ("giving up on 'x' after 6 attempts: gcloud gave no token: ERROR: (gcloud.config.config-helper) There was a "
+     "problem refreshing your current auth tokens: Reauthentication failed. cannot prompt", "needs_person"),
+    ("giving up on 'x' after 6 attempts: gcloud gave no token: ERROR: There was a problem refreshing your current "
+     "auth tokens: HTTPSConnectionPool(host='oauth2.googleapis.com'): Failed to establish a new connection", "outage"),
+    ("giving up on 'x' after 6 attempts: gcloud could not be run: TimeoutExpired: timed out", "outage"),
+    ("HTTP 402 for model 'x': Insufficient credits", "needs_person"),
+    ("HTTP 403 for model 'x': Your input was flagged by moderation", None),
+    (BAD_REQUEST, None),
+    ("giving up on 'x' after 6 attempts: malformed response: content is not a list of objects", "outage"),
+    ("empty reply", None),
+    ("finish reason length", None),
+])
+def test_each_failed_call_is_an_outage_needs_a_person_or_is_the_requests_own(error, kind):
+    assert episodes.failure_kind(error) == kind
+
+
+def test_a_summary_touches_the_play_only_when_all_its_attempts_failed(tmp_path):
+    rescued = str(tmp_path / "rescued")
+    write_log(rescued, *[failed_summary(OUTAGE)] * (episodes.SUMMARY_ATTEMPTS - 1), WRITTEN)
+    assert episodes.connection_lost(rescued) is None  # a retry wrote it: the view never went without it
+    given_up = str(tmp_path / "given_up")
+    write_log(given_up, *[failed_summary(OUTAGE)] * episodes.SUMMARY_ATTEMPTS, WRITTEN)  # written a turn too late
+    assert episodes.connection_lost(given_up) == "outage"
+    apart = str(tmp_path / "apart")  # failures of different summaries do not add up
+    write_log(apart, *[failed_summary(OUTAGE, covers=c) for c in (12, 12, 13, 13)])
+    assert episodes.connection_lost(apart) is None
+
+
+def test_a_failure_the_request_caused_leaves_the_episode_standing_and_a_person_comes_before_an_outage(tmp_path):
+    folder = str(tmp_path / "e")
+    write_log(folder, lost_turn(BAD_REQUEST), *[failed_summary(BAD_REQUEST)] * episodes.SUMMARY_ATTEMPTS,
+              *[failed_summary("empty reply", covers=20)] * episodes.SUMMARY_ATTEMPTS)
+    assert episodes.connection_lost(folder) is None
+    write_log(folder, lost_turn(OUTAGE))
+    assert episodes.provider_failure(folder) == ("outage", OUTAGE)
+    write_log(folder, lost_turn(FORBIDDEN))
+    assert episodes.provider_failure(folder) == ("needs_person", FORBIDDEN)
+
+
+def test_a_failure_that_needs_a_person_stops_the_run_and_its_episode_is_played_again_on_resume(tmp_path, monkeypatch):
+    original, touched = market_run.run_episode, []
+
+    def run_episode(cfg, seed, folder, tracker):  # the first play of seed 1 loses a turn to a lapsed permission
+        summary = original(cfg, seed, folder, tracker)
+        if seed == 1 and not touched:
+            touched.append(folder)
+            write_log(folder, {**lost_turn(FORBIDDEN), "n": 10 ** 6})
+        return summary
+
+    monkeypatch.setattr(market_run, "run_episode", run_episode)
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    jobs = [(0, 0, {}), (1, 0, {})]
+    with pytest.raises(episodes.NeedsPerson, match="HTTP 403"):
+        episodes.run_plays(MOCK_MARKET, jobs, str(tmp_path), 2, tracker)
+    assert (tmp_path / episodes.SET_ASIDE / "s1_p0.1").is_dir()  # no report can count it in the meantime
+    assert not os.path.exists(episodes.episode_folder(str(tmp_path), 1, 0))
+    assert episodes.run_plays(MOCK_MARKET, jobs, str(tmp_path), 2, tracker) == {}  # the resume plays it again
+    assert episodes.connection_lost(episodes.episode_folder(str(tmp_path), 1, 0)) is None
+
+
+def test_the_cost_cap_is_reported_before_a_failure_that_needs_a_person(tmp_path, monkeypatch):
+    def run_episode(cfg, seed, folder, tracker):  # the cap stopped an episode that had also lost a turn to a 403
+        write_log(folder, lost_turn(FORBIDDEN))
+        summary = {"status": "aborted_cost_cap", "error": "cost cap $1.00 reached"}
+        with open(os.path.join(folder, "summary.json"), "w", encoding="ascii") as f:
+            json.dump(summary, f)
+        return summary
+
+    monkeypatch.setattr(market_run, "run_episode", run_episode)
+    with pytest.raises(episodes.CostCapReached):
+        episodes.run_plays(MOCK_MARKET, [(0, 0, {})], str(tmp_path), 1,
+                           episodes.RunTracker(1.0, str(tmp_path / "spend.json")))
+
+
+def test_a_starting_batch_that_stopped_resumes_only_with_the_spec_it_started_with(tmp_path, monkeypatch):
+    seed = design.train_seeds(0, 0, 2)[1]
+    failing(monkeypatch, f"g00/s{seed}_p0", times=None)
+    with pytest.raises(RuntimeError, match="episodes not ok"):
+        run_loop(spec(tmp_path))
+    assert lineage.load(str(tmp_path / "r" / "state.json")).step == "start"
+    with pytest.raises(ValueError, match="differs from the one this run started with in margin"):
+        run_loop(spec(tmp_path, margin=0.5))
 
 
 def test_an_episode_that_keeps_failing_stops_the_run_or_drops_its_seed_when_allowed(tmp_path, monkeypatch):
@@ -246,6 +363,59 @@ def test_unusable_writer_replies_are_recorded_and_the_firm_keeps_its_version(tmp
     assert set(written["writer_failures"]) == {lineage.firm_key(f) for f in design.FIRMS}
     assert "no usable revision" in (tmp_path / "r" / "ALERTS.txt").read_text()
     assert all(fs.current == 0 and len(fs.versions) == 1 for fs in state.firms.values())
+
+
+def test_a_writer_that_stops_partway_keeps_the_revisions_already_written(tmp_path):
+    calls, fall = [], [True]
+
+    def factory(firm, g, trk):
+        def complete(msgs):
+            calls.append(lineage.firm_key(firm))
+            if firm == design.FIRMS[2] and fall[0]:
+                fall[0] = False
+                raise RuntimeError("the provider fell over")
+            return f"<instructions>Rule of {lineage.firm_key(firm)}.</instructions><rationale>r</rationale>"
+        return complete
+
+    with pytest.raises(RuntimeError, match="fell over"):
+        run_loop(spec(tmp_path), writer_factory=factory)
+    keys = [lineage.firm_key(f) for f in design.FIRMS]
+    stopped = lineage.load(str(tmp_path / "r" / "state.json"))
+    assert stopped.step == "decided" and list(stopped.written) == keys[:2]
+    assert [len(stopped.firms[k].versions) for k in keys] == [2, 2, 1, 1, 1]
+    state = run_loop(spec(tmp_path), writer_factory=factory)
+    assert calls == keys[:3] + keys[2:]  # the first two are not written again
+    assert state.written == {} and all(len(fs.versions) == 2 for fs in state.firms.values())
+    assert [e for e in state.log if e["step"] == "written"][0]["writer_failures"] == {}
+
+
+def test_the_writer_checks_the_cost_cap_before_each_call(monkeypatch):
+    sent = []
+
+    class Backend:
+        def call(self, msgs):
+            sent.append(msgs)
+            return "a reply"
+
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker: Backend())
+    monkeypatch.setattr(writer, "resolve_writer", lambda spec, llm: spec)
+    tracker = models.CostTracker(1.0)
+    complete = writer.model_writer({"provider": "vertex"}, {}, tracker)
+    assert complete([{"role": "user", "content": "go"}]) == "a reply"
+    tracker.add(1.0)
+    with pytest.raises(models.CostCapReached):
+        complete([{"role": "user", "content": "go"}])
+    assert len(sent) == 1
+
+
+def test_pilot_8_resumes_on_the_market_it_ran_which_differs_from_todays_only_in_the_summarizer():
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    load = lambda rel: yaml.safe_load(open(os.path.join(root, rel), encoding="utf-8"))
+    frozen = "configs/learning/market_deepseek_pilot8.yaml"
+    assert {r["market"] for r in load("configs/learning/pilot8_loop.yaml")} == {frozen}
+    today = load("configs/learning/market_deepseek.yaml")
+    assert {**today, "models": {k: v for k, v in today["models"].items() if k != "summarizer"}} == load(frozen)
+    assert "summarizer" not in load(frozen)["models"]  # the default: Claude through OpenRouter, as pilot 8 ran
 
 
 # --- the edit history ------------------------------------------------------------------------------------------

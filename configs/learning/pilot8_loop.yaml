@@ -7,12 +7,12 @@
 # carries over to them. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
 # price for every input token; the bill, with cached input, is about $2.70 an episode), plus the writer.
 #
-# Pilot 8 ran its summarizer through OpenRouter. market_deepseek.yaml now sends it to Vertex (2026-12-04), and a
-# resume reads the market file afresh, so an extension would write its summaries through Vertex.
+# The market is market_deepseek_pilot8.yaml, the market file exactly as pilot 8 ran it: a resume compares the whole
+# loaded market with the run's own, and market_deepseek.yaml has since moved the summarizer to Vertex (2026-12-04),
+# so pointing a resume at it is refused. An extension therefore keeps pilot 8's summarizer, Claude through OpenRouter.
 # To extend to 4 generations later, raise generations to 4 and cost_cap_usd to about 300 and run the same command:
-# the runs go on from generation 3 as if they had not stopped, except for the summarizer's provider. Change nothing
-# else; a resume that changes anything but generations, the cap, parallel, episode_retries or max_dropped_seeds is
-# refused (learning/loop.py).
+# the runs go on from generation 3 as if they had not stopped. Change nothing else; a resume that changes anything
+# but generations, the cap, parallel, episode_retries or max_dropped_seeds is refused (learning/loop.py).
 #
 #   python -m learning.launch --max-episodes 32 configs/learning/pilot8_loop.yaml
 - &run
@@ -23,7 +23,7 @@
   seeds_per_generation: 8
   margin: 1.0
   margin_in_se: true
-  market: configs/learning/market_deepseek.yaml
+  market: configs/learning/market_deepseek_pilot8.yaml
   writer: &deepseek
     provider: vertex
     base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi

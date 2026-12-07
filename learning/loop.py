@@ -154,8 +154,9 @@ def _run(spec, writer_factory, limiter):
     if os.path.exists(path):
         state = lineage.load(path)
         check_resume(state.spec, spec)
-    else:
+    else:  # saved before anything is played, so a resume of a starting batch that stopped checks its spec
         state = lineage.RunState(spec=spec)
+        lineage.save(state, path)
     tracker = RunTracker(spec["cost_cap_usd"], os.path.join(root, "spend.json"))
     if tracker.reached():
         raise RuntimeError(f"cost cap ${spec['cost_cap_usd']} already reached (spent ${tracker.total:.2f})")
@@ -189,7 +190,7 @@ def _run(spec, writer_factory, limiter):
     while state.generation < spec["generations"]:
         g = state.generation + 1
         if state.step == "decided":
-            failures = _write(spec, state, g, writer_factory, tracker)
+            failures = _write(spec, state, g, writer_factory, tracker, lambda: lineage.save(state, path))
             if failures:
                 _alert(spec, f"generation {g}: no usable revision from the writer for "
                              + "; ".join(f"{k} ({why})" for k, why in failures.items()))
@@ -245,12 +246,14 @@ def _text_for(state, firm, version):
     return fs.version(vid).text
 
 
-def _write(spec, state, g, writer_factory, tracker):
-    """One revision per firm, from digests of episodes it played with its current version. Returns
-    {firm key: why} for the firms whose writer gave no usable revision."""
+def _write(spec, state, g, writer_factory, tracker, save):
+    """One revision per firm, from digests of episodes it played with its current version, each kept (`save`) as
+    soon as it is written, so a resume writes only the firms still to write. Returns {firm key: why} for the firms
+    whose writer gave no usable revision."""
     reply_tokens = 0 if spec["writer"] == "mock" else resolve_writer(spec["writer"], _writer_llm(spec))["max_tokens"]
-    failures = {}
     for firm in design.FIRMS:
+        if firm_key(firm) in state.written:
+            continue
         fs = state.firms[firm_key(firm)]
         pick = random.Random(f"{spec['name']}|digests|{g}|{firm_key(firm)}")
         chosen = sorted(pick.sample(fs.pool, min(spec["digests"], len(fs.pool))))
@@ -263,8 +266,6 @@ def _write(spec, state, g, writer_factory, tracker):
                         arm=spec["arm"], loss_weight=spec["loss_weight"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens)
         _save_writer_record(spec, g, firm, chosen, result)
-        if not result.ok:
-            failures[firm_key(firm)] = result.attempts[-1]["why"]
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -272,6 +273,10 @@ def _write(spec, state, g, writer_factory, tracker):
             fs.candidate = v.id
         else:
             fs.candidate = None
+        state.written[firm_key(firm)] = None if result.ok else result.attempts[-1]["why"]
+        save()
+    failures = {k: why for k, why in state.written.items() if why is not None}
+    state.written = {}
     return failures
 
 

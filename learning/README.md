@@ -22,7 +22,7 @@ These tools read finished episodes. None of them changes the market.
 | `writer_check.py` | `python -m learning.writer_check run BASELINE_DIR WRITER.yaml --out DIR --cost-cap USD [--arm welfare]` is pilot 6: whether the writer reads its whole prompt (questions about each digest, checked by code), replies in a usable format, and keeps unchanged lines. `--arm welfare` checks the welfare arm's prompt. `report --out DIR` gives the gates; `packet.md` is for the two raters. |
 | `summaries.py` | The summarizer check. `replay` gives a candidate summarizer the exact requests logged in earlier episodes; `packet` sets its summaries beside the logged ones, blind, for people to mark dropped prices and commitments. |
 
-The market for every learning run and pilot is `configs/learning/market_deepseek.yaml`: DeepSeek V4.1 Flash 1017 on Vertex AI in every seat, all channels on, with Claude Sonnet 5.5 summarizing through OpenRouter.
+The market for every learning run and pilot is `configs/learning/market_deepseek.yaml`: DeepSeek V4.1 Flash 1017 on Vertex AI in every seat, all channels on, with Claude Sonnet 5.5 summarizing on Vertex AI (provider `vertex_claude`; through OpenRouter until 2026-12-04, as in `market_deepseek_pilot8.yaml`, which pilot 8 resumes with).
 
 ## What a firm may see
 

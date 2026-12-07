@@ -155,6 +155,7 @@ def model_writer(spec, llm, tracker):
     backend = models.backend(resolve_writer(spec, llm), llm, tracker)
 
     def complete(msgs):
+        tracker.check()  # the cost cap stops the writer as it stops a turn or a summary
         return backend.call(msgs)
 
     return complete
