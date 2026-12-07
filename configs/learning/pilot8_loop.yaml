@@ -11,8 +11,10 @@
 # loaded market with the run's own, and market_deepseek.yaml has since moved the summarizer to Vertex (2026-12-04),
 # so pointing a resume at it is refused. An extension therefore keeps pilot 8's summarizer, Claude through OpenRouter.
 # To extend to 4 generations later, raise generations to 4 and cost_cap_usd to about 300 and run the same command:
-# the runs go on from generation 3 as if they had not stopped. Change nothing else; a resume that changes anything
-# but generations, the cap, parallel, episode_retries or max_dropped_seeds is refused (learning/loop.py).
+# the runs go on from generation 3 on the same market and spec. Not quite as if they had not stopped: since
+# 2026-12-07 a firm without a revision draws its next digests from all its plays, not half, and a generation waits
+# for every seed rather than dropping one (pilot 8 dropped none). Change nothing else; a resume that changes anything
+# but generations, the cap, parallel or episode_retries is refused (learning/loop.py).
 #
 #   python -m learning.launch --max-episodes 32 configs/learning/pilot8_loop.yaml
 - &run

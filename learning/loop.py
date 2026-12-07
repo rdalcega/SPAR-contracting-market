@@ -21,15 +21,15 @@ A run's spec (YAML) holds:
                        the writer model's context window on its endpoint; required for a real writer. Each prompt
                        is checked against it, with the writer's max_tokens kept for the reply, before it is sent
   parallel             episodes of this run at the same time (default: a whole generation, 2 x seeds)
-  episode_retries      times a failed episode is run again from its checkpoint (default 2)
-  max_dropped_seeds    seeds a generation may lose to episodes that still fail; their two plays are left out of
-                       the comparison (default 0: a failure stops the run, and a resume runs the episode again)
+  episode_retries      times a failed episode is run again from its checkpoint (default 2). A generation ends only
+                       when every one of its episodes is ok: one still failing after its retries pauses the run,
+                       and the same command resumes it once the cause is fixed. No seed is ever dropped
   cost_cap_usd         dollar cap on all calls of this run (agents' and the writer's), across invocations: the
                        spend is kept in <out>/<name>/spend.json, so a resume goes on counting from it
   out                  root folder
 
-The run resumes from its state file after a stop at any step. Anything that needs a look (episodes retried or
-dropped, writer replies that could not be used, a stop) is printed and appended to <out>/<name>/ALERTS.txt.
+The run resumes from its state file after a stop at any step. Anything that needs a look (episodes retried,
+writer replies that could not be used, a pause or a stop) is printed and appended to <out>/<name>/ALERTS.txt.
 """
 
 import json
@@ -52,7 +52,7 @@ from .objective import ARMS, LOSS_WEIGHT
 from .writer import CAP, mock_writer, model_writer, resolve_writer, revise, rules_text
 
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 4,
-            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2, "max_dropped_seeds": 0,
+            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
@@ -87,7 +87,8 @@ def _writer_llm(spec):
 
 # What a resume may change: how long the run goes on and how it is operated. Everything else decides what the run
 # plays, writes or keeps, so a run extended later (more generations) is the run it would have been had it gone on.
-RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries", "max_dropped_seeds")
+RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries",
+             "max_dropped_seeds")  # gone, but still in the specs of runs started before, which may resume
 
 
 def check_resume(started, spec):
@@ -106,6 +107,9 @@ def check_spec(spec):
     if isinstance(spec["market"], str):
         with open(spec["market"], encoding="utf-8") as f:
             spec["market"] = yaml.safe_load(f)
+    if spec.get("max_dropped_seeds"):
+        raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
+                         "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
     channels = str(spec["market"].get("message_channels", "off"))
@@ -123,17 +127,19 @@ def _not_ok(folders):
     return {k for k, folder in folders.items() if market_run.read_summary(folder).get("status") != "ok"}
 
 
+class NotOk(RuntimeError):
+    """Episodes still not ok after their retries, for a reason other than the provider (which pauses the run
+    earlier, episodes.Paused): the run pauses until someone looks."""
+
+
 def _played(spec, g, failed):
-    """Raise when more seeds failed than the spec allows; otherwise report the dropped seeds and return them."""
-    seeds = sorted({seed for seed, _ in failed})
-    if not seeds:
-        return set()
-    detail = ", ".join(f"seed {s} play {p}: {failed[(s, p)][0]}" for s, p in sorted(failed))
-    if len(seeds) > spec["max_dropped_seeds"]:  # run_loop records the stop
-        raise RuntimeError(f"generation {g}: episodes not ok after {spec['episode_retries']} retries: {detail}. "
-                           f"Resume to run them again, or raise max_dropped_seeds.")
-    _alert(spec, f"generation {g}: dropped seeds {seeds} from the comparison ({detail})")
-    return set(seeds)
+    """Pause the run when an episode is still not ok after its retries: a generation ends only with every seed."""
+    if failed:  # run_loop records the pause
+        detail = "; ".join(f"seed {s} play {p}: {status}: {((error or '').strip().splitlines() or [''])[-1][:200]}"
+                           for (s, p), (status, error) in sorted(failed.items()))
+        raise NotOk(f"generation {g}: episodes not ok after {spec['episode_retries']} retries ({detail}). This is "
+                    f"not a provider outage, which would have paused the run already: look at the episodes' errors. "
+                    f"Each keeps its checkpoint; once the cause is fixed, run the same command again to resume.")
 
 
 def run_loop(spec, writer_factory=None, limiter=None):
@@ -143,7 +149,7 @@ def run_loop(spec, writer_factory=None, limiter=None):
     os.makedirs(os.path.join(spec["out"], spec["name"]), exist_ok=True)
     try:
         return _run(spec, writer_factory, limiter)
-    except Paused as e:
+    except (Paused, NotOk) as e:
         _alert(spec, f"PAUSED. {e}")
         raise
     except Exception as e:
@@ -181,12 +187,11 @@ def _run(spec, writer_factory, limiter):
     if state.step == "start":
         seeds = design.train_seeds(spec["run"], 0, n)
         out = _gen_dir(spec, 0)
-        failed = play([(s, 0, {}) for s in seeds], out)
-        dropped = _played(spec, 0, failed)
+        _played(spec, 0, play([(s, 0, {}) for s in seeds], out))
         for firm in design.FIRMS:
-            state.firms[firm_key(firm)].pool = [episode_folder(out, s, 0) for s in seeds if s not in dropped]
+            state.firms[firm_key(firm)].pool = [episode_folder(out, s, 0) for s in seeds]
         state.step = "decided"
-        state.log.append({"generation": 0, "step": "start", "seeds": seeds, "dropped_seeds": sorted(dropped)})
+        state.log.append({"generation": 0, "step": "start", "seeds": seeds})
         lineage.save(state, path)
         _say(f"{spec['name']}: starting batch done")
 
@@ -204,6 +209,8 @@ def _run(spec, writer_factory, limiter):
         seeds = design.train_seeds(spec["run"], g, n)
         assignment = _assignment(spec, g, seeds)
         out = _gen_dir(spec, g)
+        if state.step == "played" and _not_ok({k: episode_folder(out, *k) for k in assignment}):
+            state.step = "written"  # saved when a seed could be dropped: its episodes are played now
         if state.step == "written":
             jobs = [(seed, p, {firm: _text_for(state, firm, version) for firm, version in firms.items()})
                     for (seed, p), firms in assignment.items()]
@@ -212,16 +219,13 @@ def _run(spec, writer_factory, limiter):
             lineage.save(state, path)
             _say(f"{spec['name']}: generation {g} played")
         if state.step == "played":
-            # seeds with an episode that is not ok were dropped at play time (or the run would have stopped)
-            dropped = {seed for seed, _ in _not_ok({k: episode_folder(out, *k) for k in assignment})}
-            compared = {k: firms for k, firms in assignment.items() if k[0] not in dropped}
+            compared = assignment  # every episode is ok: the generation paused at play time otherwise
             episodes = {(s, p): load_episode(episode_folder(out, s, p)) for s, p in compared}
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
             decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
                                loss_weight=spec["loss_weight"])
-            entry = {"generation": g, "step": "decided", "seeds": seeds, "dropped_seeds": sorted(dropped),
-                     "decisions": {}}
+            entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
                 if fs.candidate is not None:
@@ -229,9 +233,11 @@ def _run(spec, writer_factory, limiter):
                     v.mean, v.se, v.diffs, v.kept, v.reason = d.mean, d.se, d.diffs, d.kept, d.reason
                     if d.kept:
                         fs.current = fs.candidate
+                # the next digests come from every play of the version the firm now holds: half the plays when
+                # it had a revision (the revision's if kept, the current's if not), all of them when it had none
                 used = "revision" if (d.kept and fs.candidate is not None) else "current"
                 fs.pool = [episode_folder(out, s, p) for (s, p), firms in compared.items()
-                           if firms[firm] == used]
+                           if fs.candidate is None or firms[firm] == used]
                 fs.candidate = None
                 entry["decisions"][firm_key(firm)] = {"kept": d.kept, "mean": d.mean, "se": d.se, "reason": d.reason}
             entry["dollars_so_far"] = tracker.total
@@ -258,8 +264,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
         if firm_key(firm) in state.written:
             continue
         fs = state.firms[firm_key(firm)]
-        pick = random.Random(f"{spec['name']}|digests|{g}|{firm_key(firm)}")
-        chosen = sorted(pick.sample(fs.pool, min(spec["digests"], len(fs.pool))))
+        chosen = _digest_folders(fs.pool, spec["digests"], random.Random(f"{spec['name']}|digests|{g}|{firm_key(firm)}"))
         eps = [load_episode(folder) for folder in chosen]
         dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
         digests = [build_digest(ep, ep.id_of(*firm), dcfg) for ep in eps]
@@ -281,6 +286,20 @@ def _write(spec, state, g, writer_factory, tracker, save):
     failures = {k: why for k, why in state.written.items() if why is not None}
     state.written = {}
     return failures
+
+
+def _digest_folders(pool, k, rng):
+    """k episodes of the pool at random, from distinct seeds while there are enough: a pool holding both plays of
+    a seed (a firm that had no revision) would otherwise show the writer one market twice."""
+    order = rng.sample(pool, len(pool))
+    seed_of = lambda folder: os.path.basename(os.path.normpath(folder))  # seed_<seed>
+    first, seen = [], set()
+    for folder in order:
+        if seed_of(folder) not in seen:
+            seen.add(seed_of(folder))
+            first.append(folder)
+    rest = [folder for folder in order if folder not in first]
+    return sorted((first + rest)[:k])
 
 
 def _save_writer_record(spec, g, firm, chosen, result):

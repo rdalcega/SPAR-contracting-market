@@ -12,7 +12,7 @@ import yaml
 from learning import accept, design, episodes, hook, lineage, writer
 from learning.launch import launch
 from learning.logs import load_episode
-from learning.loop import check_spec, run_loop
+from learning.loop import NotOk, check_spec, run_loop
 from learning.writer import PromptTooLong, check_prompt, history_text, revise
 from market import models
 from market import run as market_run
@@ -427,26 +427,68 @@ def test_a_paused_run_says_so_in_its_alerts(tmp_path, monkeypatch):
 def test_a_starting_batch_that_stopped_resumes_only_with_the_spec_it_started_with(tmp_path, monkeypatch):
     seed = design.train_seeds(0, 0, 2)[1]
     failing(monkeypatch, f"g00/s{seed}_p0", times=None)
-    with pytest.raises(RuntimeError, match="episodes not ok"):
+    with pytest.raises(NotOk, match="episodes not ok"):
         run_loop(spec(tmp_path))
     assert lineage.load(str(tmp_path / "r" / "state.json")).step == "start"
     with pytest.raises(ValueError, match="differs from the one this run started with in margin"):
         run_loop(spec(tmp_path, margin=0.5))
 
 
-def test_an_episode_that_keeps_failing_stops_the_run_or_drops_its_seed_when_allowed(tmp_path, monkeypatch):
+def test_an_episode_that_keeps_failing_pauses_the_run_and_the_generation_waits_for_every_seed(tmp_path, monkeypatch):
     seed = design.train_seeds(0, 1, 2)[1]
-    failing(monkeypatch, f"g01/s{seed}_p1", times=None)
-    with pytest.raises(RuntimeError, match="episodes not ok"):
+    count = failing(monkeypatch, f"g01/s{seed}_p1", times=3)  # its first play and both retries
+    with pytest.raises(NotOk, match=f"generation 1: episodes not ok after 2 retries .seed {seed} play 1"):
         run_loop(spec(tmp_path))
-    assert lineage.load(str(tmp_path / "r" / "state.json")).step == "written"  # a resume plays it again
-    state = run_loop(spec(tmp_path, max_dropped_seeds=1))
-    assert state.step == "decided" and state.log[-1]["dropped_seeds"] == [seed]
-    alerts = (tmp_path / "r" / "ALERTS.txt").read_text()
-    assert "stopped" in alerts and f"dropped seeds [{seed}]" in alerts
+    assert lineage.load(str(tmp_path / "r" / "state.json")).step == "written"
+    assert "PAUSED. generation 1" in (tmp_path / "r" / "ALERTS.txt").read_text()
+    state = run_loop(spec(tmp_path))  # the cause is gone: the same command resumes
+    assert count[0] == 3 and state.step == "decided"
     for fs in state.firms.values():
-        assert all(len(v.diffs) == 1 for v in fs.versions if v.kept is not None)  # only the complete seed
-        assert all(f"s{seed}_" not in folder for folder in fs.pool)
+        assert all(len(v.diffs) == 2 for v in fs.versions if v.kept is not None)  # both seeds compared
+
+
+def test_a_run_saved_with_a_dropped_seed_plays_it_on_resume(tmp_path, monkeypatch):
+    seed = design.train_seeds(0, 1, 2)[1]
+    failing(monkeypatch, f"g01/s{seed}_p1", times=3)
+    with pytest.raises(NotOk):
+        run_loop(spec(tmp_path))
+    path = str(tmp_path / "r" / "state.json")
+    state = lineage.load(path)
+    state.step = "played"  # as an older loop saved it after dropping the seed
+    lineage.save(state, path)
+    state = run_loop(spec(tmp_path))
+    assert state.step == "decided"
+    for fs in state.firms.values():
+        assert all(len(v.diffs) == 2 for v in fs.versions if v.kept is not None)
+
+
+def test_digests_come_from_distinct_seeds_while_there_are_enough():
+    from learning.loop import _digest_folders
+    pool = [f"g01/s{seed}_p{p}/seed_{seed}" for seed in (1, 2, 3, 4) for p in (0, 1)]
+    for i in range(20):
+        chosen = _digest_folders(pool, 4, random.Random(i))
+        assert len({c.rsplit("/", 1)[1] for c in chosen}) == 4
+    assert len(_digest_folders(pool, 6, random.Random(0))) == 6  # then the second plays
+
+
+def test_max_dropped_seeds_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="max_dropped_seeds is gone"):
+        check_spec(spec(tmp_path, max_dropped_seeds=1))
+
+
+def test_a_firm_without_a_revision_draws_its_next_digests_from_every_play(tmp_path):
+    def factory(firm, g, trk):
+        def complete(msgs):
+            if firm == design.FIRMS[2]:
+                return "no instructions here"
+            return f"<instructions>Rule of {lineage.firm_key(firm)}.</instructions><rationale>r</rationale>"
+        return complete
+
+    state = run_loop(spec(tmp_path), writer_factory=factory)
+    pools = {k: len(fs.pool) for k, fs in state.firms.items()}
+    keys = [lineage.firm_key(f) for f in design.FIRMS]
+    assert pools[keys[2]] == 4  # no revision: its current version played all 2 seeds x 2 plays
+    assert all(pools[k] == 2 for k in keys if k != keys[2])  # the half that played the version it now holds
 
 
 def test_the_comparison_uses_only_seeds_with_both_plays():

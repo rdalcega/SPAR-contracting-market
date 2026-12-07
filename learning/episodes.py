@@ -23,7 +23,7 @@ the pause does not wrap) is still caught after the episode (`connection_lost`): 
 `<out_dir>/_set_aside/` and played again from the start, within `retries`; one that needs a person is set aside and
 stops the run (`NeedsPerson`).
 
-Episodes still not ok are returned to the caller, which decides whether their seeds can be dropped. A `limiter` (a
+Episodes still not ok are returned to the caller, which pauses the run (learning/loop.py). A `limiter` (a
 semaphore shared by every run in one process, learning/launch.py) caps the episodes running at once across runs.
 """
 
