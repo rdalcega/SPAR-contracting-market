@@ -38,6 +38,19 @@ def test_a_runs_spend_carries_over_to_its_resume_and_counts_against_the_same_cap
     assert second.reached() and episodes.RunTracker(0.5, path).reached()
 
 
+def test_a_resume_keeps_the_count_of_replies_of_unknown_cost(tmp_path):
+    path = str(tmp_path / "spend.json")
+    first = episodes.RunTracker(5.0, path)
+    first.add(0.0, known=False)
+    first.add(0.1)
+    second = episodes.RunTracker(5.0, path)  # a resume
+    assert second.unknown == 1
+    second.add(0.0, known=False)
+    assert json.load(open(path))["unknown_cost_replies"] == 2
+    (tmp_path / "old.json").write_text(json.dumps({"dollars": 1.0}))  # a spend file from before the count was kept
+    assert episodes.RunTracker(5.0, str(tmp_path / "old.json")).unknown == 0
+
+
 def test_a_run_whose_cap_is_already_spent_does_not_start(tmp_path):
     os.makedirs(tmp_path / "r")
     (tmp_path / "r" / "spend.json").write_text(json.dumps({"dollars": 2.0}))
@@ -568,6 +581,15 @@ def test_the_writer_checks_the_cost_cap_before_each_call(monkeypatch):
     with pytest.raises(models.CostCapReached):
         complete([{"role": "user", "content": "go"}])
     assert len(sent) == 1
+
+
+def test_the_main_runs_keep_any_revision_above_zero_and_sham_keeps_half():
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    runs = yaml.safe_load(open(os.path.join(root, "configs/learning/main_runs.yaml"), encoding="utf-8"))
+    assert len(runs) == 12
+    assert all(r["margin"] == 0 and not r["margin_in_se"] for r in runs)
+    assert {r["sham_p"] for r in runs if r["arm"] == "sham"} == {0.5}
+    assert {r["seeds_per_generation"] for r in runs} == {8}
 
 
 def test_pilot_8_resumes_on_the_market_it_ran_which_differs_from_todays_only_in_the_summarizer():

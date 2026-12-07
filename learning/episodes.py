@@ -228,7 +228,7 @@ class RunTracker(models.CostTracker):
     def __init__(self, cap, path):
         super().__init__(cap)
         self.path = path
-        self.total = read_spend(path)
+        self.total, self.unknown = read_spend(path), read_unknown(path)
         self._save_lock = threading.Lock()
         self.paused = None  # why the run paused (the first cause), or None
         self._pausing = threading.Event()
@@ -309,3 +309,11 @@ def read_spend(path):
         return 0.0
     with open(path, encoding="utf-8") as f:
         return float(json.load(f)["dollars"])
+
+
+def read_unknown(path):
+    """The replies of unknown cost counted so far (0 for a spend file from before they were kept across resumes)."""
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as f:
+        return int(json.load(f).get("unknown_cost_replies", 0))

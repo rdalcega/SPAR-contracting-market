@@ -1,10 +1,11 @@
 # Pilot 8, the loop pilot: Compete and Sham on the learning market, 2 runs of 2 generations (decided 2026-12-02),
-# writer = the agents' own model. It measures acceptance rates (Compete's sets Sham's keep probability for the main
-# runs), whether instructions drift, and the real time and cost per generation. Run indices 90 and 91 keep its
+# writer = the agents' own model. It measures acceptance rates, whether instructions drift, and the real time and
+# cost per generation. Run indices 90 and 91 keep its
 # training seeds (910,000 and up) apart from the main runs'. Sham's sham_p is a placeholder here.
 #
-# The margin is the main runs' (1 standard error of each firm's own paired difference), so the acceptance rate
-# carries over to them. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
+# The margin is 1 standard error of each firm's own paired difference, the main runs' rule when pilot 8 ran. The
+# main runs have since moved to margin 0 and sham_p 0.5 (2026-12-07, main_runs.yaml), so pilot 8's acceptance rates
+# no longer set anything there; an extension keeps pilot 8's own rule. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
 # price for every input token; the bill, with cached input, is about $2.70 an episode), plus the writer.
 #
 # The market is market_deepseek_pilot8.yaml, the market file exactly as pilot 8 ran it: a resume compares the whole

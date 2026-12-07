@@ -24,6 +24,19 @@ These tools read finished episodes. None of them changes the market.
 
 The market for every learning run and pilot is `configs/learning/market_deepseek.yaml`: DeepSeek V4.1 Flash 1017 on Vertex AI in every seat, all channels on, with Claude Sonnet 5.5 summarizing on Vertex AI (provider `vertex_claude`; through OpenRouter until 2026-12-04, as in `market_deepseek_pilot8.yaml`, which pilot 8 resumes with).
 
+## How revisions are judged
+
+**The keep rule** (decided 2026-12-07). In every arm but sham, a revision is kept when the mean of its paired differences is above zero (`margin: 0`, as `configs/learning/main_runs.yaml` sets it). The rule ignores the chance that the difference is noise. One decision at a time, keeping whatever looked better maximises the expected score, and a margin would only trade expected gains for fewer harmful keeps. A useless revision is therefore kept half the time. A kept revision means only that it looked better on that generation's seeds. What selection did must be read from effects measured across runs and on test seeds, never from how many revisions were kept. Sham keeps with probability 0.5, about compete's drift rate under this rule. Compare it with compete's realised keep rate, which the run log records each generation.
+
+**Learning together** (decided 2026-12-07). All five firms test a revision in the same generation, in the balanced pattern of `design.py`. Each firm's estimate is its revision's effect averaged over a 50/50 mix of the other firms' current versions and revisions. Every kept revision then switches in at once. This is the co-adaptation of a market, and it is the design the study keeps. Its known biases:
+
+- **Selection is blind to interactions.** Two-way interactions cancel exactly from every estimate. A revision that pays only against another firm's new rule, or that another firm's revision cancels out, is judged on its average. When both are kept, the change the firm meets next generation is not the change it was selected for.
+- **Firms are partly tested against opponents that are then discarded.** Half of each firm's test plays face other firms' revisions, about half of which are not kept.
+- **Joint switches can leave each firm worse off.** For example, two managers can each find that undercutting pays against the mix, and both lose once both revisions are kept. "Kept" does not mean "better next generation".
+- **Three-way aliasing.** With 8 seeds (Hadamard columns 1, 2, 3, 4 and 7), the estimates for buyer 0, buyer 1, manager 1 and manager 2 each include the three-way interaction of the other three; manager 0's is clean. A generation of 16 seeds with columns 1, 2, 4, 8 and 15 of the 16×16 table would clear it, but `design.table` doesn't build that yet: any count but 8 gets a random balanced table, whose columns don't cancel exactly. The main runs keep 8 for now.
+- **Learning can cycle.** When every firm adapts at once, generation-on-generation gains can hide behaviour that goes round in circles. Only playing versions from different generations against each other, in the evaluation, can show it.
+- **Others' revisions widen each firm's standard error but not its estimate's error.** They cancel from the mean but add to the spread of the paired differences. Under margin 0 the standard error plays no part in the decision. It is still logged, and it overstates the noise.
+
 ## What a firm may see
 
 The full rules are in `firm.py`. Only the fields listed in `VISIBLE` are ever copied.

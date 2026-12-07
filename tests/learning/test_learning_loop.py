@@ -113,6 +113,14 @@ def test_a_margin_in_standard_errors_and_the_sham_coin():
     assert all(decide(episodes, assignment, "sham", sham_p=1.0, sham_seed="t")[f].kept for f in design.FIRMS)
 
 
+def test_a_margin_in_standard_errors_needs_two_comparable_seeds():
+    episodes, assignment = fake_generation(effect=2.0)
+    one = {k: v for k, v in episodes.items() if k[0] == 1}  # seed 2 missing: one comparable seed
+    d = decide(one, assignment, "compete", margin=1.0, margin_in_se=True)[("manager", 0)]
+    assert not d.kept and d.reason == "fewer than 2 comparable seeds: no standard error"
+    assert decide(one, assignment, "compete")[("manager", 0)].kept  # margin 0 needs no standard error
+
+
 def test_the_welfare_arm_judges_every_firm_on_welfare_per_task():
     episodes, assignment = fake_generation(effect=2.0)
     d = decide(episodes, assignment, "welfare")

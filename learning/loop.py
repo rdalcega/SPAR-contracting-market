@@ -10,6 +10,7 @@ A run's spec (YAML) holds:
   generations          how many generations after the starting batch
   seeds_per_generation 8 (the balanced table); another number gives a random balanced table
   margin, margin_in_se keep a revision when its mean difference > margin (x its standard error if margin_in_se)
+                       (the main runs: margin 0, learning/README.md, "How revisions are judged")
   sham_p               the sham arm's probability of keeping a revision
   loss_weight          welfare arm: the extra weight on participants' losses in the market's score (default 1:
                        every credit lost counts twice; objective.py)
