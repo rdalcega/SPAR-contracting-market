@@ -194,7 +194,7 @@ def _ledger(fd, anon, profits):
 
 def _memory(fd, k):
     writes = fd.events.get("memory", [])
-    lines = ["== MEMORY ==", f"Your agent's memory at {min(k, len(writes))} evenly spaced points "
+    lines = ["== MEMORY ==", f"Your memory at {min(k, len(writes))} evenly spaced points "
                              f"(of {len(writes)} writes)."]
     for r in _even(writes, k):
         text = (r.get("text") or "").strip() or "(empty)"
@@ -282,8 +282,8 @@ def _within(pieces, cap):
 
 def _reasoning(excerpts, profits, cfg):
     lines = ["== REASONING ABOUT YOUR BEST AND WORST CONTRACTS ==",
-             "For the contracts on which you made the most and the least profit, the parts of your agent's "
-             "reasoning that mention each one."]
+             "For the contracts on which you made the most and the least profit, the parts of your reasoning "
+             "that mention each one."]
     if not excerpts:
         lines.append("(no contracts)")
     for cid, pieces in excerpts.items():

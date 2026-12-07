@@ -489,6 +489,12 @@ def test_max_dropped_seeds_is_refused(tmp_path):
         check_spec(spec(tmp_path, max_dropped_seeds=1))
 
 
+def test_a_spec_without_digests_is_refused(tmp_path):
+    for bad in (0, -1, 2.5):
+        with pytest.raises(ValueError, match="digests must be"):
+            check_spec(spec(tmp_path, digests=bad))
+
+
 def test_a_firm_without_a_revision_draws_its_next_digests_from_every_play(tmp_path):
     def factory(firm, g, trk):
         def complete(msgs):

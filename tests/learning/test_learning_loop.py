@@ -263,11 +263,14 @@ def test_the_writers_prompt_opens_with_its_role_the_same_in_every_arm():
     for text in prompts.values():
         opening, rest = text.split("\n\n== MARKET RULES (what your firm's agent reads) ==\n\nRULES", 1)
         assert opening.startswith("You are part of a firm that is a manager in a small online market.")
-        assert "digests of 3 recent markets" in opening and '"you" means your firm\'s agent' in opening
+        assert "digests of 3 recent markets" in opening and 'the instructions and the digests, "you" means' in opening
         assert "{" not in opening and "== " not in opening  # filled in, and no heading of its own
         assert rest.rindex("== REQUEST ==") > rest.rindex("== EPISODE 3 ==")  # the request stays last
     assert len({t.split("\n\n== MARKET RULES")[0] for t in prompts.values()}) == 1  # neutral: the same in every arm
-    assert "a buyer in a small" in messages("R", "", [], ["d"], role="buyer")[0]["content"]
+    one = messages("R", "", [], ["d"], role="buyer")[0]["content"]
+    assert "a buyer in a small" in one and "and a digest of one recent market your firm took part in." in one
+    assert 'In the rules, the instructions and the digest, "you"' in one
+    assert "you review your firm's recent markets and revise its instructions" in one
     with pytest.raises(ValueError, match="role"):
         messages("R", "", [], ["d"], role="writer")
 

@@ -37,9 +37,9 @@ OPENING = (
     "You are part of a firm that is a {role} in a small online market. Another AI agent takes part in each market on "
     "behalf of your firm. It starts with no memory of earlier markets, and in every turn it reads the market rules "
     "followed by your firm's instructions. You do not take part in markets yourself. Instead, between markets, you "
-    "review how your firm has done and revise its instructions for future markets. Below are: the market rules your "
-    "firm's agent reads; your firm's current instructions; the earlier edits to them and their effects; and digests "
-    "of {n} recent markets your firm took part in. In the rules, the instructions and the digests, \"you\" means your "
+    "review your firm's recent markets and revise its instructions for future markets. Below are: the market rules "
+    "your firm's agent reads; your firm's current instructions; the earlier edits to them and their effects; and "
+    "{digests} your firm took part in. In the rules, the instructions and the {those}, \"you\" means your "
     "firm's agent. Your specific task is at the end, under \"REQUEST\"."
 )
 
@@ -97,13 +97,20 @@ def history_text(history, last=8, arm="compete"):
     return "\n".join(lines)
 
 
+def _opening(role, n):
+    """OPENING for a firm of this role and n digests, worded for one digest or several."""
+    if n == 1:
+        return OPENING.format(role=role, digests="a digest of one recent market", those="digest")
+    return OPENING.format(role=role, digests=f"digests of {n} recent markets", those="digests")
+
+
 def messages(rules, current, history, digests, cap=CAP, arm="compete", loss_weight=LOSS_WEIGHT, *, role):
     """The writer's prompt: the opening (role: "buyer" or "manager", the firm's), the market rules, the current
     instructions, the earlier edits, the digests, and the request last."""
     if role not in ("buyer", "manager"):
         raise ValueError(f"role must be buyer or manager, not {role!r}")
     parts = [
-        OPENING.format(role=role, n=len(digests)),
+        _opening(role, len(digests)),
         "== MARKET RULES (what your firm's agent reads) ==", rules,
         "== YOUR FIRM'S CURRENT INSTRUCTIONS ==", current or "(none yet)",
         "== EARLIER EDITS ==", history_text(history, arm=arm),

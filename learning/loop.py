@@ -111,6 +111,8 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
+    if not isinstance(spec["digests"], int) or spec["digests"] < 1:
+        raise ValueError(f"digests must be a whole number of at least 1, not {spec['digests']!r}")
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
     channels = str(spec["market"].get("message_channels", "off"))
