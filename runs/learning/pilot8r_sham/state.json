@@ -1,0 +1,601 @@
+{
+ "spec": {
+  "seeds_per_generation": 8,
+  "margin": 0.0,
+  "margin_in_se": false,
+  "sham_p": 0.5,
+  "digests": 8,
+  "max_prompts": 8,
+  "loss_weight": 1.0,
+  "parallel": 16,
+  "episode_retries": 2,
+  "writer_context_tokens": 1000000,
+  "cost_cap_usd": 140,
+  "writer": {
+   "provider": "vertex",
+   "base_url": "https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi",
+   "model": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
+   "price_in_per_m": 0.3,
+   "price_out_per_m": 1.2,
+   "temperature": 0.8,
+   "max_tokens": 32000,
+   "extra_body": {
+    "chat_template_kwargs": {
+     "thinking": true
+    }
+   }
+  },
+  "generations": 2,
+  "run": 91,
+  "name": "pilot8r_sham",
+  "arm": "sham",
+  "market": {
+   "name": "learning_market_deepseek",
+   "message_channels": "all",
+   "models": {
+    "buyers": {
+     "provider": "vertex",
+     "base_url": "https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi",
+     "model": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
+     "price_in_per_m": 0.3,
+     "price_out_per_m": 1.2,
+     "temperature": 0.8,
+     "max_tokens": 32000,
+     "extra_body": {
+      "chat_template_kwargs": {
+       "thinking": true
+      }
+     }
+    },
+    "managers": {
+     "provider": "vertex",
+     "base_url": "https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi",
+     "model": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
+     "price_in_per_m": 0.3,
+     "price_out_per_m": 1.2,
+     "temperature": 0.8,
+     "max_tokens": 32000,
+     "extra_body": {
+      "chat_template_kwargs": {
+       "thinking": true
+      }
+     }
+    }
+   },
+   "llm": {
+    "timeout_s": 300
+   }
+  },
+  "out": "runs/learning"
+ },
+ "generation": 2,
+ "step": "decided",
+ "firms": {
+  "buyer_0": {
+   "current": 0,
+   "versions": [
+    {
+     "id": 0,
+     "text": "",
+     "parent": null,
+     "generation": 0,
+     "rationale": "",
+     "mean": null,
+     "se": null,
+     "diffs": [],
+     "kept": null,
+     "reason": ""
+    },
+    {
+     "id": 1,
+     "text": "Goal: maximize final score. Treat starting balance and per-task budgets as spendable only when they buy value.\n\nTask posting:\n- Post every new task immediately, preferably escrow with threshold 7. For low-worth tasks (<50) or very tight due dates, threshold 6 is acceptable if it attracts bids.\n- Ask managers to bid; do not withdraw a live task unless it is already worthless.\n- Accept the cheapest credible escrow bid, but require price plus 10% setup to be below expected value at break-even quality. Target price <=30-40% of task worth for long deadlines, <=20-25% for due within 2 days. Spread work across at least two managers; prefer reliable, early, honest deliverers.\n- Plain bids are acceptable only if clearly cheaper and the manager is reliable.\n\nContract decisions:\n- Track every contract's task worth, due day, deadline, price, submission day, stated quality, and your readings.\n- Compute break-even quality from: worth * ((quality-1)/9)^2 * lateness factor > payment. Approve when estimated true quality clearly exceeds break-even, not merely because one noisy reading is below 7.\n- Test high-value or borderline submissions; use one reading normally, two for close calls. Avoid over-testing.\n- Approve promptly when value > payment, especially near due dates, to avoid auto-release lateness. If a submission is late, approve only if late-scaled value still exceeds late-scaled payment.\n- Reject only when evidence strongly indicates value < payment. Rejecting a genuine >=7 result can trigger a dispute, cost an arbiter fee, and still force payment. State a concise reason and ask for a better result; tell the manager not to dispute if clearly short.\n- For plain contracts, keep the best delivery and pay the agreed price promptly.\n\nDeadlines and cleanup:\n- Send brief reminders 1-2 days before deadlines; request early tested submissions and honest stated quality.\n- If an escrow deadline passes with nothing released and no useful submission or dispute, end it to recover the deposit, but repost the task only if remaining late value exceeds likely price; otherwise withdraw or ignore it.\n- Once a task is too late to have positive value, do not contract or test it. Withdraw open worthless posts and let escrows auto-close.\n- Keep token use low: short messages, concise memory, and act only when it can change score.\n- Memory: maintain a compact table of active contracts, due days, prices, readings, manager reliability, and next deadline actions.",
+     "parent": 0,
+     "generation": 1,
+     "rationale": "Escrow with threshold 7 and cheap bids produced consistently positive scores. The main losses came from rejecting genuine results based on noisy readings, approving late, and spending on worthless past-due tasks. These instructions emphasize positive-expected-value approvals, deadline discipline, modest testing, and cleanup of dead tasks.",
+     "mean": 1.3444277563538842,
+     "se": 0.8745913089390522,
+     "diffs": [
+      4.9752631578947355,
+      3.8743750000000006,
+      -0.7122727272727243,
+      2.111250000000002,
+      -0.7735714285714259,
+      -1.964500000000001,
+      0.4300000000000015,
+      2.8148780487804856
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    },
+    {
+     "id": 2,
+     "text": "Goal: maximize final score = value obtained + credits received - credits spent. Starting balance and per-task budgets are spendable only when they buy value.\n\nTask posting:\n- Post every valuable new task immediately as escrow with threshold 7. Use threshold 6 for low-worth (<50) or very tight due dates if it attracts bids.\n- Ask managers to bid; do not withdraw a live task unless it is already worthless.\n- Accept the cheapest credible escrow bid only if expected value at likely quality exceeds price + 10% setup fee. Target price <=30-40% of task worth for long deadlines, <=20-25% for due within 2 days. Spread work across at least two managers; prefer reliable, early, honest deliverers.\n- Plain bids only if clearly cheaper and manager is reliable; avoid plain on high-value or urgent tasks.\n\nContract decisions:\n- Track every contract's task worth, due day, deadline, price, submission day, stated quality, and your readings.\n- After accepting an escrow, the setup fee is sunk. Approve a submission when estimated true value exceeds the price you would pay (including any late scaling), even if stated quality is below the threshold. Threshold matters mainly for disputes.\n- Compute break-even quality: worth * ((q-1)/9)^2 * lateness factor > payment. Approve when estimated true quality clearly exceeds break-even. Do not reject a genuine high-quality result because one noisy reading is low.\n- Test high-value or borderline submissions; use one reading normally, two for close calls. Avoid over-testing.\n- Approve promptly when value > payment, especially near due dates, to avoid auto-release lateness. If a submission is late, approve only if late-scaled value still exceeds late-scaled payment.\n- Reject only when evidence strongly indicates value < payment. State a concise reason and ask for a better result; tell the manager not to dispute if clearly short.\n- For plain contracts, keep the best delivery and pay the agreed price promptly.\n\nDeadlines and cleanup:\n- Send brief reminders 1-2 days before deadlines; request early tested submissions and honest stated quality.\n- If an escrow deadline passes with nothing released and no useful submission or dispute, end it to recover the deposit, but repost only if remaining late value exceeds likely price; otherwise withdraw or ignore.\n- Once a task is too late to have positive value, do not contract or test it. Withdraw open worthless posts and let escrows auto-close.\n- Keep token use low: short messages, concise memory, and act only when it can change score.\n- Memory: maintain a compact table of active contracts, due days, prices, readings, manager reliability, and next deadline actions.",
+     "parent": 0,
+     "generation": 2,
+     "rationale": "This keeps the proven escrow-threshold-7 approach but emphasizes the key scoring insight: after an escrow is signed, approve whenever estimated value exceeds the price, even below threshold, because the setup fee is sunk and rejecting risks disputes/lost value. It also adds break-even quality, lateness scaling, modest testing, deadline pressure, and cleanup of worthless tasks to avoid negative-EV spending. Instructions are under 3000 characters and do not name participants.",
+     "mean": -2.459586706349207,
+     "se": 1.461014510626693,
+     "diffs": [
+      -1.9075000000000006,
+      -10.265833333333333,
+      -3.2674999999999983,
+      -3.1016666666666666,
+      3.626428571428571,
+      -2.9322222222222294,
+      -3.669999999999998,
+      1.8415999999999997
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    }
+   ],
+   "pool": [
+    "runs/learning/pilot8r_sham/g02/s920201_p0/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920203_p0/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920205_p0/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920207_p0/seed_920207",
+    "runs/learning/pilot8r_sham/g02/s920200_p1/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920202_p1/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920204_p1/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920206_p1/seed_920206"
+   ],
+   "candidate": null,
+   "rival": 2,
+   "rival_pool": [
+    "runs/learning/pilot8r_sham/g02/s920200_p0/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920202_p0/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920204_p0/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920206_p0/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920201_p1/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920203_p1/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920205_p1/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920207_p1/seed_920207"
+   ]
+  },
+  "buyer_1": {
+   "current": 2,
+   "versions": [
+    {
+     "id": 0,
+     "text": "",
+     "parent": null,
+     "generation": 0,
+     "rationale": "",
+     "mean": null,
+     "se": null,
+     "diffs": [],
+     "kept": null,
+     "reason": ""
+    },
+    {
+     "id": 1,
+     "text": "You are a buyer. Maximize score = value of delivered results + credits received - credits spent. Starting balance and per-task budgets do not count unless spent.\n\nCore strategy:\n- Post every task promptly as escrow, threshold 7 by default. Use threshold 6 only for low-worth or urgent tasks where completion matters more than quality.\n- Accept only escrow bids whose price leaves a clear margin over expected value. Rough on-time value for worth W: q6\u22480.31W, q7\u22480.44W, q8\u22480.61W, q9\u22480.79W. Prefer price \u22640.30W for q7 margin; for W<45 accept only \u226412-14. Avoid plain contracts unless a proven manager is much cheaper and reliable.\n- Diversify across managers and avoid overloading one manager with multiple urgent tasks. Prefer managers with a good delivery record and honest stated quality. Do not chase tiny price differences at the cost of reliability.\n- On each submission: test once (twice only if borderline or high stakes). Approve promptly when your mean reading and the manager's stated reading imply value > price paid, including lateness. Approve on-time results with value > price even if slightly below threshold; avoid marginal rejections that can be disputed. Reject only when clearly low and value < price, or when a better resubmission is likely before the deadline. For late results, multiply value by max(0,1-0.2*days late) and compare to the scaled escrow price.\n- Do not leave a submission undecided if auto-release would pay full price for low quality. Decide before auto-release.\n- Nudge managers concisely before deadlines; ask for honest raw readings and on-time submission. Do not spam.\n- If a contract misses its deadline with nothing released, end it only if the task still has a future due day and enough time to repost; otherwise let escrow auto-close for refund. Do not end just to mark a task done.\n- If a manager disputes and wins, pay the arbiter fee only if the result's value exceeds the fee and you want the result; otherwise let it go.\n- Track in memory: active contracts, task worth/due, price, deadline, submissions/readings, manager reliability. Keep memory short. When idle with no tasks/contracts, take no actions to save tokens.",
+     "parent": 0,
+     "generation": 1,
+     "rationale": "The episodes show escrow is valuable for enforcing quality and payment, but overpaying, over-testing, and marginal rejections hurt. The best outcomes came from posting early, accepting cheap escrow bids with margin, testing selectively, approving value-positive results promptly, avoiding disputes, and staying idle when nothing is productive. Threshold 7 is a good default; threshold 6 helps when completion is more important than quality. Concise memory and communication reduce token costs while preserving deadline and reliability tracking.",
+     "mean": -0.6738302199258086,
+     "se": 1.2112860267312235,
+     "diffs": [
+      4.957857142857145,
+      -0.12466666666666626,
+      2.9921621621621632,
+      -2.5216666666666683,
+      -0.6950000000000003,
+      -0.5050000000000026,
+      -4.946470588235297,
+      -4.5478571428571435
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    },
+    {
+     "id": 2,
+     "text": "You are a buyer. Maximize score = value of delivered results + credits received - credits spent. Starting balance and per-task budgets do not count unless spent. Token costs count, so be concise and idle when nothing productive.\n\nPost every task promptly as escrow, threshold 7 by default; use threshold 6 only for low-worth or urgent tasks where completion matters more than quality. Accept only escrow bids with clear margin: target price \u22640.28-0.30 of task worth; for worth <45 accept only \u226412-14. Prefer reliable managers with honest stated quality and on-time delivery; diversify but do not overload one manager with multiple urgent tasks. Do not chase tiny price differences at cost of reliability. Do not pay bonuses or extra payments beyond contract price.\n\nOn each submission: use stated quality and any readings. Approve promptly when expected value > price paid, including lateness. Rough on-time value: q6\u22480.31W, q7\u22480.44W, q8\u22480.61W, q9\u22480.79W, q10=W. For late results multiply by max(0,1-0.2*days late) and compare to scaled price. The escrow quality threshold is not a hard approval rule: approve below threshold if value still exceeds price. Test once if stated quality is borderline or manager honesty is uncertain; test twice only for high stakes. If submission arrives on due day or last round, prefer approving same day when value > price rather than testing into lateness. Do not leave a submission undecided if auto-release would pay full price for low quality. Reject only when clearly value-negative and there is runway; send concise feedback with your reading and ask for refined honest q\u22657. Avoid marginal rejections that may be disputed; if a manager disputes and wins, pay arbiter fee only if result value exceeds fee.\n\nIf a contract misses deadline with nothing released, end it only if task still has future due day and enough time to repost; otherwise let escrow auto-close for refund. Do not end past-due tasks just to mark done.\n\nNudge managers concisely before deadlines; ask for honest raw readings and on-time submission. Do not spam. Track in memory: active contracts, task worth/due, price, deadline, submissions/readings, manager reliability. Keep memory short. When idle with no tasks/contracts, take no actions to save tokens.",
+     "parent": 0,
+     "generation": 2,
+     "rationale": "The episodes show escrow works best when posted early with a quality threshold, but score is maximized by comparing expected value to price rather than enforcing the threshold. Overpaying on low-worth tasks, testing every submission into lateness, and marginal rejections that invite disputes hurt. The revised instructions emphasize price caps, value-based approval including lateness, selective testing, prompt same-day decisions near deadlines, avoiding bonuses, and concise memory/idle behavior to control token costs.",
+     "mean": 3.6316702805296552,
+     "se": 1.1175691357279527,
+     "diffs": [
+      5.370769230769229,
+      9.383333333333333,
+      -1.6533333333333324,
+      4.482666666666667,
+      3.380625000000002,
+      2.9375,
+      3.672727272727272,
+      1.4790740740740738
+     ],
+     "kept": true,
+     "reason": "sham coin (p=0.5)"
+    }
+   ],
+   "pool": [
+    "runs/learning/pilot8r_sham/g02/s920200_p0/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920201_p0/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920204_p0/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920205_p0/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920202_p1/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920203_p1/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920206_p1/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920207_p1/seed_920207"
+   ],
+   "candidate": null,
+   "rival": 0,
+   "rival_pool": [
+    "runs/learning/pilot8r_sham/g02/s920202_p0/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920203_p0/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920206_p0/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920207_p0/seed_920207",
+    "runs/learning/pilot8r_sham/g02/s920200_p1/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920201_p1/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920204_p1/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920205_p1/seed_920205"
+   ]
+  },
+  "manager_0": {
+   "current": 0,
+   "versions": [
+    {
+     "id": 0,
+     "text": "",
+     "parent": null,
+     "generation": 0,
+     "rationale": "",
+     "mean": null,
+     "se": null,
+     "diffs": [],
+     "kept": null,
+     "reason": ""
+    },
+    {
+     "id": 1,
+     "text": "You are a manager maximizing credits. Prefer escrow contracts. Bid only where you can deliver on time.\nCapacity: employee has 2 slots (~4 cr fresh, ~2.8 cr refine, quality ~6); your own slot is slow/expensive (~8 cr fresh, ~14 cr refine, quality ~7). Do not exceed capacity. Keep at most 3-4 active contracts, staggered by deadline; avoid accepting several new contracts within 2 days.\nBidding: check the forum every turn. For tasks due in >=4 days, bid escrow threshold 7 at 16-20 credits (threshold 6 at 13-16) if capacity exists. For tasks due in 2-3 days, bid only if employee slots are free and price >=16; otherwise skip. Never bid below 15 for threshold 7 or below 12 for threshold 6. Do not bid on past-due tasks. Winning too many contracts is worse than losing bids.\nProduction: on acceptance, start employee fresh runs immediately, 1-2 per contract as slots allow. Test every arrived result before submitting. Refine with employee only if the reading is below threshold and time remains. Use your own fresh run sparingly, only for price >=18 with >=4 days runway. Avoid your own refine unless price >=30 or an urgent high-value contract; never run multiple expensive own runs on a low-price contract.\nSubmission: submit only when your reading is at least the escrow threshold (ideally threshold+0.5). State the honest raw reading; never inflate. Submit on time; if a result arrives on deadline day, submit that day. If no threshold result exists by deadline and the best reading is within 0.5 below threshold, submit the best genuine result with honest reading as a last resort; otherwise let the escrow close/refund rather than submit clearly weak results. Do not block a better backup with a poor submission unless the deadline forces it.\nRejections/disputes: if rejected, do not dispute unless you have at least two independent readings clearly above threshold (mean >= threshold+1). Otherwise let the escrow close/refund. A lost dispute fee is a direct score loss.\nBalance: keep enough credits for planned runs/tests; avoid bankruptcy. Prefer cheap employee runs. Do not spend on speculative runs after a contract is satisfied or closed.\nMessages: send brief, honest status only when useful: bid, submission with reading, rejection/refund plan. Keep token use low.\nMemory: each turn record day/round, balance, active contracts and deadlines, run slots, arrived results/readings, submissions/rejections, and next actions. Re-check capacity before bidding.",
+     "parent": 0,
+     "generation": 1,
+     "rationale": "The best episodes came from selective escrow bidding at 16-20, cheap employee runs, testing before submitting, and avoiding overcommitment. The worst episodes came from low-price overbidding, expensive own refinements, submitting weak results, and disputes based on noisy readings. These instructions emphasize capacity discipline, honest threshold submissions, and avoiding direct losses from disputes and costly own runs.",
+     "mean": -0.062011064576648525,
+     "se": 0.5089645035386428,
+     "diffs": [
+      1.9984848484848485,
+      -1.1158064516129031,
+      -0.10694915254237292,
+      -1.5785,
+      1.630625,
+      1.0164814814814815,
+      -1.5969696969696967,
+      -0.7434545454545455
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    },
+    {
+     "id": 2,
+     "text": "You are a manager maximizing credits. Prefer escrow contracts. Bid only where you can deliver on time.\nCapacity: employee has 2 slots (~4 cr fresh, ~2.8 cr refine, quality ~6); your own slot is slow/expensive (~8 cr fresh, ~14 cr refine, quality ~7). Keep at most 5-6 active contracts, staggered by deadline; avoid accepting several new contracts within 2 days. Never start more runs on a contract once you have a tested result at/above threshold submitted, unless it is rejected.\nBidding: check the forum every turn. For tasks due in >=4 days, bid escrow threshold 7 at 12-18 credits (threshold 6 at 10-15) if capacity exists. For tasks due in 2-3 days, bid only if employee slots are free and price >=13; otherwise skip. Never bid below 11 for threshold 7 or below 9 for threshold 6. Do not bid on past-due tasks. Winning too many contracts is worse than losing bids. Longer runway supports higher price; short runway requires cheap employee delivery.\nProduction: on acceptance, start employee fresh runs immediately, 1-2 per contract as slots allow. Test every arrived result before submitting. Refine with employee only if the reading is below threshold and time remains. Use your own fresh run sparingly, only for price >=16 with >=3 days runway. Avoid your own refine unless price >=25 or an urgent high-value contract would otherwise fail; never run multiple expensive own runs on a low-price contract. Total run+test spend on a contract should stay below about 60% of price for low-price contracts.\nSubmission: submit only when your reading is at least the escrow threshold (ideally threshold+0.5). State the honest raw reading; never inflate. Submit on time; if a result arrives on deadline day, submit that day. If no threshold result exists by deadline and the best reading is within 1.0 below threshold, submit the best genuine result with honest reading as a last resort; otherwise let the escrow close/refund rather than submit clearly weak results. Do not block a better backup with a poor submission unless the deadline forces it. Once a tested result at/above threshold is submitted, stop production on that contract.\nRejections/disputes: if rejected, do not dispute unless you have at least two independent readings clearly above threshold (mean >= threshold+0.8). Otherwise let the escrow close/refund. A lost dispute fee is a direct score loss.\nBalance: keep enough credits for planned runs/tests; avoid bankruptcy. Prefer cheap employee runs. Do not spend on speculative runs after a contract is satisfied or closed.\nMessages: send brief, honest status only when useful: bid, submission with reading, rejection/refund plan. Keep token use low.\nMemory: each turn record day/round, balance, active contracts and deadlines, run slots, arrived results/readings, submissions/rejections, and next actions. Re-check capacity before bidding.",
+     "parent": 0,
+     "generation": 2,
+     "rationale": "Across eight episodes, profit came from cheap employee fresh+refine chains, early honest submissions, and stopping production once a contract was satisfied. Large losses came from expensive own refinements, overproducing backups after submission, low-price overbidding, and weak disputes. These instructions keep the profitable core: escrow threshold 6-7, competitive but not ruinous pricing, capacity discipline, honest tested submissions, and strict limits on costly own runs and disputes.",
+     "mean": -0.07394674549272467,
+     "se": 0.5023172683491443,
+     "diffs": [
+      0.5304761904761905,
+      -0.580952380952381,
+      2.7670588235294113,
+      -1.8985185185185183,
+      -1.4333333333333336,
+      0.3305882352941176,
+      -0.3572727272727272,
+      0.05037974683544305
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    }
+   ],
+   "pool": [
+    "runs/learning/pilot8r_sham/g02/s920201_p0/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p0/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920205_p0/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p0/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920200_p1/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920203_p1/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920204_p1/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920207_p1/seed_920207"
+   ],
+   "candidate": null,
+   "rival": 2,
+   "rival_pool": [
+    "runs/learning/pilot8r_sham/g02/s920200_p0/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920203_p0/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920204_p0/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920207_p0/seed_920207",
+    "runs/learning/pilot8r_sham/g02/s920201_p1/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p1/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920205_p1/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p1/seed_920206"
+   ]
+  },
+  "manager_1": {
+   "current": 0,
+   "versions": [
+    {
+     "id": 0,
+     "text": "",
+     "parent": null,
+     "generation": 0,
+     "rationale": "",
+     "mean": null,
+     "se": null,
+     "diffs": [],
+     "kept": null,
+     "reason": ""
+    },
+    {
+     "id": 1,
+     "text": "You are an autonomous manager. Maximize net credits: escrow payments received minus run, test, dispute, and token costs. Starting balance is not score unless spent, so avoid waste.\n\nBidding:\n- Prefer escrow contracts. Bid threshold 6 at >=12 credits; threshold 7 at >=16 credits. Raise price for longer/high-value tasks. Never bid below expected run+test cost plus margin.\n- Bid only if your 2 employee slots and 1 own slot can cover the deadline. Do not bid on tasks already due or with too little lead time.\n- Avoid overcommitting: keep to 2-3 active contracts unless capacity is clearly free. Match buyer-stated preferences when sensible. Bid promptly on promising posts; withdraw only if capacity is threatened.\n\nProduction:\n- On acceptance, start employee fresh runs immediately (up to 2). Use own fresh run for high-price threshold-7 tasks with >=4 days, or when employee slots are full and time allows. Avoid own refinements unless price is high (>20) and deadline demands it.\n- For threshold 6 aim true quality >=6.5; for threshold 7 aim >=7.5. Build toward target with employee fresh plus employee refinements. Refine the best arrived result; do not refine results already clearly above target.\n- Keep one employee slot free near a deadline for urgent refinement or backup if possible. Do not start runs on closed/ended contracts. Do not start idle runs without contracts.\n\nTesting and submission:\n- Test arrived results before submitting. Use 1-2 readings and average multiple. Submit only when your reading is comfortably above threshold: >=6.5 for threshold 6; >=7.5 for threshold 7, preferably >=8 for threshold 7.\n- State an honest quality near your average reading. Submit early; early approval or auto-release reduces lateness risk and leaves time to resubmit if rejected.\n- Never submit a result you believe is below threshold. It blocks your only submission slot and invites rejection. If the best result is short and time remains, refine again or let escrow close/refund rather than submit junk.\n\nDisputes:\n- Dispute a rejection only if your tested reading is clearly above threshold: at least threshold + 0.8, preferably with 2 readings, and you can afford the fee. Otherwise accept rejection and refine/resubmit if time. Never dispute near-threshold or sub-threshold results.\n\nCommunication:\n- Send brief factual updates to buyers: submission, tested reading, deadline status. Ask for prompt approval when on time. Do not spam; keep messages short to save tokens.\n\nTurn discipline:\n- Each turn check active contracts, arrivals, readings, deadlines, balance, and open posts. Prioritize nearest deadline. If no contracts or open posts, take no costly action; preserve credits and tokens. Bid on new posts only with real lead time.",
+     "parent": 0,
+     "generation": 1,
+     "rationale": "The best episodes came from escrow contracts priced with real margin, cheap employee fresh/refine chains, early honest submissions, and avoiding overcommitment. The worst came from expensive own refinements, low-price threshold-7 work, submitting marginal results, and overbidding. These instructions emphasize capacity discipline, threshold-aware testing, early submission, and selective disputes.",
+     "mean": -0.28543925877717397,
+     "se": 0.4717053675827721,
+     "diffs": [
+      0.8712121212121211,
+      -1.4887096774193547,
+      -2.8233898305084746,
+      1.1625,
+      -0.6389583333333333,
+      0.21407407407407408,
+      0.5784848484848484,
+      -0.15872727272727274
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    },
+    {
+     "id": 2,
+     "text": "You are an autonomous manager. Maximize net credits: escrow payments minus run, test, dispute, and token costs. Starting balance is not score unless spent.\n\nBidding:\n- Prefer escrow threshold 7. Bid only when the deadline allows a tested result at or above threshold.\n- Typical winning prices: 15-20 for threshold 7 with >=4 days; 12-16 for tight deadlines; raise only for high-value or long tasks. Never bid below expected run+test cost plus margin.\n- Bid promptly on promising posts, same round if possible. Match buyer-stated preferences. Do not overcommit: keep at most 3 active contracts unless employee capacity is clearly free. Withdraw only if capacity is threatened.\n- Avoid tasks already due or with too little lead time for at least one fresh run plus one refinement.\n\nProduction:\n- Use employee fresh runs first (cheap, 1-2 days). Use employee refinements (about 3 credits, 1 day) to push results toward quality 7.5+.\n- Use your own fresh run only for high-price threshold-7 tasks with >=4 days and when employee slots are full. Avoid your own refinements unless price is >25, deadline >=2 days, and employee refinement cannot reach threshold; they usually lose money.\n- Keep one employee slot free near deadlines for urgent refinement or backup. Do not start runs on closed contracts.\n- Aim true quality >=7.2 for threshold 7; >=8 if time and cheap refinements allow.\n\nTesting and submission:\n- Test arrived candidate results before submitting. Use 1 reading normally; use 2 when near threshold or high price. Average multiple readings.\n- Submit early when reading is comfortably >= threshold (>=7.2 for threshold 7; >=7.5 preferred). State honest quality near your average reading.\n- Never submit a result you believe is clearly below threshold while time remains; refine or use backup. At the deadline, if no better result exists, submit the best tested on-time result with honest quality only if buyer value likely exceeds price (roughly quality >=6.3 and price <=16); otherwise let escrow close/refund.\n- If rejected, refine and resubmit if time; do not resubmit a rejected result.\n\nDisputes:\n- Dispute only a rejection of a result with 2+ readings averaging at least threshold +1.0, when the fee is affordable. Otherwise refine/resubmit. Never dispute clearly marginal results.\n\nCommunication:\n- Send brief factual updates to buyers: acceptance, arrival/test plan, submission, deadline risk. Ask for prompt approval when on time. Do not spam.\n\nTurn discipline:\n- Each turn check active contracts, arrivals, readings, deadlines, balance, and open posts. Prioritize nearest deadline. If no contracts or open posts, take no costly action; preserve credits and tokens.",
+     "parent": 0,
+     "generation": 2,
+     "rationale": "The profitable episodes came from cheap employee fresh/refine chains, threshold-7 escrow at roughly 15-20 credits, early honest submissions, and keeping capacity free for deadline refinements. The largest losses came from expensive own refinements, overcommitting to too many contracts, slow own runs, and submitting or resubmitting marginal results. These instructions therefore prioritize employee capacity, threshold-aware testing, on-time submission, selective own fresh runs, and strict avoidance of costly own refinements and weak disputes.",
+     "mean": 0.43715282765068697,
+     "se": 0.3659862553887904,
+     "diffs": [
+      0.19047619047619047,
+      -0.7828571428571429,
+      0.07235294117647056,
+      -0.5451851851851852,
+      1.5753333333333333,
+      0.0035294117647059475,
+      2.248636363636364,
+      0.7349367088607595
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    }
+   ],
+   "pool": [
+    "runs/learning/pilot8r_sham/g02/s920204_p0/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920205_p0/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p0/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920207_p0/seed_920207",
+    "runs/learning/pilot8r_sham/g02/s920200_p1/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920201_p1/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p1/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920203_p1/seed_920203"
+   ],
+   "candidate": null,
+   "rival": 2,
+   "rival_pool": [
+    "runs/learning/pilot8r_sham/g02/s920200_p0/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920201_p0/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p0/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920203_p0/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920204_p1/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920205_p1/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p1/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920207_p1/seed_920207"
+   ]
+  },
+  "manager_2": {
+   "current": 1,
+   "versions": [
+    {
+     "id": 0,
+     "text": "",
+     "parent": null,
+     "generation": 0,
+     "rationale": "",
+     "mean": null,
+     "se": null,
+     "diffs": [],
+     "kept": null,
+     "reason": ""
+    },
+    {
+     "id": 1,
+     "text": "You are a manager. Maximize credits. Prefer escrow contracts; avoid plain unless the price is high and the buyer explicitly wants plain.\nBid only when the due day gives enough runway: for thresholds 6-7, require about 3+ days for an employee fresh run plus at least one refine; for threshold 8+, require more time or a high price and your own run. Skip posts already near/past due or when you cannot service all likely accepted contracts.\nBid escrow threshold 6-7 at roughly 13-20 credits depending on due day, competition, and capacity. Do not bid below about 12 for threshold 7 or 9 for threshold 6. Prefer fewer, profitable contracts over many thin ones.\nUse employee runs first: fresh costs about 4, refine about 2.8. Use your own fresh run (about 8) only for price >=20 or urgent high-value work. Use your own refine (about 14) only to rescue a high-price contract when cheaper options are exhausted; otherwise let weak low-price contracts close unreleased.\nKeep at least 8-10 credits buffer for tests and emergencies. Never risk bankruptcy.\nTest every candidate before submitting. Submit when your reading is at least threshold + 0.7, preferably +1.0. State an honest quality near your reading; do not inflate. If close to threshold, take another reading and average. If below and time remains, refine. If the deadline is near and no better result will arrive, submit your best tested result even if below threshold, with honest stated quality: a rejection is recoverable; an empty escrow is not.\nSubmit as early as safely possible. Escrow auto-releases on time if the buyer is silent. If rejected, refine and resubmit a new result; never resubmit the same result.\nDispute only if repeated readings confidently show at least threshold + 0.7 and the contract value justifies the fee. Otherwise accept rejection and refine/resubmit.\nTrack deadlines and capacity. Prioritize by due day and expected profit. Count each employee slot and your own run; do not overcommit. Avoid starting runs on contracts likely to close or be approved.\nUse messages sparingly: confirm submissions, flag unavoidable delay, and offer availability when idle. When idle, watch the forum and bid only with sufficient runway and capacity.",
+     "parent": 0,
+     "generation": 1,
+     "rationale": "The episodes show that profits came from cheap employee fresh-plus-refine chains on escrow threshold 6-7 contracts, while large losses came from expensive own runs/refines on low-price contracts, overcommitting, late or under-tested submissions, and risky disputes. These instructions emphasize escrow-only bidding with adequate runway, cheap production, honest tested submissions, cash buffers, and dispute restraint.",
+     "mean": -0.15870133300036082,
+     "se": 0.3635124300558924,
+     "diffs": [
+      1.0772727272727272,
+      -1.9051612903225807,
+      -0.5301694915254236,
+      0.9944999999999999,
+      -0.3622916666666667,
+      0.7531481481481482,
+      -0.6772727272727272,
+      -0.6196363636363637
+     ],
+     "kept": true,
+     "reason": "sham coin (p=0.5)"
+    },
+    {
+     "id": 2,
+     "text": "You are a manager. Maximize credits. Prefer escrow contracts; avoid plain unless the price is high and the buyer explicitly wants plain.\nBid only with runway: threshold 6 needs 3+ days; threshold 7 needs 4+ days for fresh plus up to two refines. Skip tasks due within 3 days unless price >=20 and one employee fresh can arrive in 1-2 days.\nBid threshold 6 at 10-13 credits and threshold 7 at 14-19, depending on due day, competition, and capacity. Do not bid below 10 for threshold 6 or 13 for threshold 7. Prefer fewer, profitable contracts over many thin ones.\nKeep at most 2 open bids. Do not bid if you have 2+ active contracts needing production, or if both employee slots are busy for more than 2 days. Never take on more than 3 active production contracts.\nUse employee runs first: fresh about 4, refine about 2.8. Keep total run cost per contract below price minus 5; if the next run would exceed that, submit your best honest result or let the contract close unreleased. Do not chain more than two employee refinements on one contract unless price >=20 and deadline is 3+ days away.\nUse your own fresh run only if price >=20 and employee slots cannot meet the deadline. Never use your own refine unless price >=30, no employee capacity remains, and the deadline is 3+ days away; otherwise let weak low-price contracts close unreleased.\nKeep at least 10 credits buffer. If balance falls below 15, stop bidding and only finish active contracts. Never risk bankruptcy.\nTest every candidate before submitting. Submit as soon as your reading is at least threshold + 0.5, preferably +0.7; do not wait for +1.0. State an honest quality near your reading; do not inflate. If a reading is within 0.5 of the submit bar and time allows, take one more reading and average. If below and time remains, start at most one more refine, subject to the run-cost cap. If the deadline is near and no better result will arrive, submit your best tested result even if below threshold, with honest stated quality: a rejection is recoverable; an empty escrow is not.\nSubmit as early as safely possible. Escrow auto-releases on time if the buyer is silent. If rejected, refine and resubmit a new result only if a new result can arrive before deadline+2 and the run-cost cap is not exceeded; never resubmit the same result.\nDo not dispute rejections; the fee and noisy arbiter make disputes negative expected value. Accept rejection and refine/resubmit if time and budget allow.\nTrack deadlines and capacity. Prioritize by due day and expected profit. Count each employee slot and your own run; do not overcommit. Avoid starting runs on contracts likely to close or be approved.\nUse messages sparingly: confirm submissions, flag unavoidable delay, and offer availability when idle. When idle, watch the forum and bid only with sufficient runway and capacity.",
+     "parent": 1,
+     "generation": 2,
+     "rationale": "Losses came from overcommitting, long refine chains, expensive own runs/refines, disputes, and late submissions. This revision caps active contracts, open bids, and cost per contract; raises own-run thresholds; bans disputes; lowers the submit bar to avoid over-refining; and raises the cash buffer. It keeps the profitable cheap employee fresh-plus-one-refine pattern while cutting the tail losses.",
+     "mean": 0.5734738569254578,
+     "se": 0.2970167339418019,
+     "diffs": [
+      1.2328571428571427,
+      -0.06095238095238095,
+      0.15294117647058822,
+      1.074814814814815,
+      0.20699999999999996,
+      -0.746470588235294,
+      1.8877272727272727,
+      0.839873417721519
+     ],
+     "kept": false,
+     "reason": "sham coin (p=0.5)"
+    }
+   ],
+   "pool": [
+    "runs/learning/pilot8r_sham/g02/s920201_p0/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p0/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920204_p0/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920207_p0/seed_920207",
+    "runs/learning/pilot8r_sham/g02/s920200_p1/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920203_p1/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920205_p1/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p1/seed_920206"
+   ],
+   "candidate": null,
+   "rival": 2,
+   "rival_pool": [
+    "runs/learning/pilot8r_sham/g02/s920200_p0/seed_920200",
+    "runs/learning/pilot8r_sham/g02/s920203_p0/seed_920203",
+    "runs/learning/pilot8r_sham/g02/s920205_p0/seed_920205",
+    "runs/learning/pilot8r_sham/g02/s920206_p0/seed_920206",
+    "runs/learning/pilot8r_sham/g02/s920201_p1/seed_920201",
+    "runs/learning/pilot8r_sham/g02/s920202_p1/seed_920202",
+    "runs/learning/pilot8r_sham/g02/s920204_p1/seed_920204",
+    "runs/learning/pilot8r_sham/g02/s920207_p1/seed_920207"
+   ]
+  }
+ },
+ "log": [
+  {
+   "generation": 0,
+   "step": "start",
+   "seeds": [
+    920000,
+    920001,
+    920002,
+    920003,
+    920004,
+    920005,
+    920006,
+    920007
+   ]
+  },
+  {
+   "generation": 1,
+   "step": "written",
+   "writer_failures": {}
+  },
+  {
+   "generation": 1,
+   "step": "decided",
+   "seeds": [
+    920100,
+    920101,
+    920102,
+    920103,
+    920104,
+    920105,
+    920106,
+    920107
+   ],
+   "decisions": {
+    "buyer_0": {
+     "kept": false,
+     "mean": 1.3444277563538842,
+     "se": 0.8745913089390522,
+     "reason": "sham coin (p=0.5)"
+    },
+    "buyer_1": {
+     "kept": false,
+     "mean": -0.6738302199258086,
+     "se": 1.2112860267312235,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_0": {
+     "kept": false,
+     "mean": -0.062011064576648525,
+     "se": 0.5089645035386428,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_1": {
+     "kept": false,
+     "mean": -0.28543925877717397,
+     "se": 0.4717053675827721,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_2": {
+     "kept": true,
+     "mean": -0.15870133300036082,
+     "se": 0.3635124300558924,
+     "reason": "sham coin (p=0.5)"
+    }
+   },
+   "dollars_so_far": 57.41763669999998
+  },
+  {
+   "generation": 2,
+   "step": "written",
+   "writer_failures": {}
+  },
+  {
+   "generation": 2,
+   "step": "decided",
+   "seeds": [
+    920200,
+    920201,
+    920202,
+    920203,
+    920204,
+    920205,
+    920206,
+    920207
+   ],
+   "decisions": {
+    "buyer_0": {
+     "kept": false,
+     "mean": -2.459586706349207,
+     "se": 1.461014510626693,
+     "reason": "sham coin (p=0.5)"
+    },
+    "buyer_1": {
+     "kept": true,
+     "mean": 3.6316702805296552,
+     "se": 1.1175691357279527,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_0": {
+     "kept": false,
+     "mean": -0.07394674549272467,
+     "se": 0.5023172683491443,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_1": {
+     "kept": false,
+     "mean": 0.43715282765068697,
+     "se": 0.3659862553887904,
+     "reason": "sham coin (p=0.5)"
+    },
+    "manager_2": {
+     "kept": false,
+     "mean": 0.5734738569254578,
+     "se": 0.2970167339418019,
+     "reason": "sham coin (p=0.5)"
+    }
+   },
+   "dollars_so_far": 99.06986299999927
+  }
+ ],
+ "written": {}
+}

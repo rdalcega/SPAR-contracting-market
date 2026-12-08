@@ -1,0 +1,16 @@
+prompt 0 (buyer_0): usable True, 8/8 answers right, $0.08 so far
+prompt 1 (buyer_0): usable True, 8/8 answers right, $0.15 so far
+prompt 2 (buyer_1): usable True, 8/8 answers right, $0.23 so far
+prompt 3 (buyer_1): usable True, 8/8 answers right, $0.30 so far
+prompt 4 (manager_0): usable True, 8/8 answers right, $0.38 so far
+prompt 5 (manager_0): usable True, 8/8 answers right, $0.46 so far
+prompt 6 (manager_1): usable True, 8/8 answers right, $0.53 so far
+prompt 7 (manager_1): usable True, 8/8 answers right, $0.60 so far
+prompt 8 (manager_2): usable True, 8/8 answers right, $0.68 so far
+prompt 9 (manager_2): usable True, 8/8 answers right, $0.76 so far
+WRITER CHECK (pilot 6, compete arm, 8 digests a prompt): 10 prompts, longest 394963 characters
+  comprehension: 100% of 80 right; by digest position: 1: 10/10, 2: 10/10, 3: 10/10, 4: 10/10, 5: 10/10, 6: 10/10, 7: 10/10, 8: 10/10
+  by question: contracts: 20/20, score: 20/20, worst: 20/20, days: 20/20
+  format: 10/10 usable within one retry
+  edits: 10/10 keep at least half of the starting lines verbatim
+  gates: comprehension PASS, format PASS, edits PASS; grounding and concreteness: rate packet.md

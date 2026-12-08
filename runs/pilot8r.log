@@ -1,0 +1,17 @@
+pilot8r_compete: starting batch done
+pilot8r_sham: starting batch done
+pilot8r_sham: generation 1 written
+pilot8r_compete: generation 1 written
+pilot8r_sham: generation 1 played
+pilot8r_sham: generation 1 decided ($57.42 so far): buyer_0 not kept, buyer_1 not kept, manager_0 not kept, manager_1 not kept, manager_2 kept
+pilot8r_sham: generation 2 written
+pilot8r_compete: generation 1 played
+pilot8r_compete: generation 1 decided ($59.98 so far): buyer_0 not kept, buyer_1 kept, manager_0 kept, manager_1 kept, manager_2 kept
+ALERT 2026-12-08 11:11:07 pilot8r_compete: generation 2: no usable revision from the writer for manager_0 (the instructions are 3038 characters, over 3000)
+pilot8r_compete: generation 2 written
+pilot8r_compete: generation 2 played
+pilot8r_compete: generation 2 decided ($104.46 so far): buyer_0 kept, buyer_1 not kept, manager_0 not kept, manager_1 not kept, manager_2 kept
+pilot8r_sham: generation 2 played
+pilot8r_sham: generation 2 decided ($99.07 so far): buyer_0 not kept, buyer_1 kept, manager_0 not kept, manager_1 not kept, manager_2 not kept
+pilot8r_compete: done
+pilot8r_sham: done
