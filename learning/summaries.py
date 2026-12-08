@@ -25,6 +25,7 @@ import yaml
 from market import config as market_config
 from market import models
 
+from .episodes import RunTracker
 from .logs import load_episode
 
 # A message that names a number or binds its sender: the content a summary must keep.
@@ -48,7 +49,7 @@ def replay(logs_dir, spec, out, cost_cap, limit=None, llm=None):
     """Give the candidate in `spec` every logged summarizer request; append results to `out` (JSON lines)."""
     llm = {**market_config.resolve({})["llm"], **(llm or {})}
     resolved = market_config.resolve({"models": {"summarizer": spec}, "llm": llm})["models"]["summarizer"]
-    tracker = models.CostTracker(cost_cap)
+    tracker = RunTracker(cost_cap, out + ".spend.json")  # kept, so a resume counts against the same cap
     backend = models.backend(resolved, llm, tracker)
     done = set()
     if os.path.exists(out):

@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from learning import design, pilots, summaries
 
 
@@ -39,7 +41,7 @@ def test_the_packet_hides_which_summary_is_which_and_puts_commitments_first(tmp_
     assert key.count("A = ") == 2
 
 
-def test_the_writer_check_uses_4_different_episodes_per_prompt_and_asks_every_question_at_every_position():
+def test_the_writer_check_uses_8_different_episodes_per_prompt_and_asks_every_question_at_every_position():
     from learning import writer_check as wc
     prompts = wc.plan()
     assert len(prompts) == 10 and {f for f, _, _ in prompts} == set(design.FIRMS)
@@ -47,6 +49,43 @@ def test_the_writer_check_uses_4_different_episodes_per_prompt_and_asks_every_qu
     for position in range(wc.DIGESTS):
         kinds = [wc.QUESTIONS[(i + position) % len(wc.QUESTIONS)][0] for _, i, _ in prompts]
         assert set(kinds) == {k for k, _ in wc.QUESTIONS}
+
+
+def test_a_writer_check_of_the_earlier_layout_is_never_resumed_and_reports_its_own_digest_count(tmp_path):
+    import json
+    from learning import writer_check as wc
+    row = {"prompt": 0, "firm": "buyer_0", "arm": "compete", "seeds": [5000, 5003, 5006, 5009], "prompt_chars": 9,
+           "usable": True, "attempts": 1, "why": None, "instructions": "x", "rationale": "", "change": "",
+           "start_lines_kept": 4, "start_lines": 4,
+           "answers": [{"position": p, "kind": "score", "correct": True} for p in range(1, 5)]}
+    (tmp_path / "results.jsonl").write_text(json.dumps(row) + "\n")
+    with pytest.raises(ValueError, match="prompts with 4 digests, not 8"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path), 0.01)
+    text, _ = wc.report(str(tmp_path))
+    assert "4 digests a prompt" in text and "4: 1/1" in text and "5:" not in text
+
+
+def test_a_writer_check_resumes_only_as_the_same_check_and_keeps_its_spend(tmp_path, monkeypatch):
+    from learning import writer_check as wc
+    monkeypatch.setattr(wc, "plan", lambda: [])  # no prompts: nothing to load or call
+    wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
+    assert json.load(open(tmp_path / "c" / "check.json"))["arm"] == "compete"
+    wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)  # the same check resumes
+    with pytest.raises(ValueError, match="differs in arm"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01, arm="welfare")
+    with pytest.raises(ValueError, match="differs in writer"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock", "model": "other"}, str(tmp_path / "c"), 0.01)
+    (tmp_path / "c" / "spend.json").write_text(json.dumps({"dollars": 0.02}))  # a cap spent by an earlier start
+    with pytest.raises(RuntimeError, match="cost cap"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
+
+
+def test_a_pilot_resumes_only_on_the_market_it_started_with(tmp_path):
+    market = {"message_channels": "off", "models": {"buyers": {"provider": "mock"}, "managers": {"provider": "mock"}}}
+    pilots._same_market(str(tmp_path), market)  # the first run keeps it
+    pilots._same_market(str(tmp_path), json.loads(json.dumps(market)))  # the same market resumes
+    with pytest.raises(ValueError, match="resumes only on the market it started with"):
+        pilots._same_market(str(tmp_path), {**market, "message_channels": "all"})
 
 
 def test_the_welfare_writer_check_asks_about_the_market_score_in_place_of_its_length():

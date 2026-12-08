@@ -4,8 +4,8 @@
 
 Each YAML file holds one run's spec (learning/loop.py) or a list of them. Every spec is checked before anything
 runs. Each run goes in a thread of its own; every episode waits for a place under the shared cap, so the endpoint
-never sees more than N episodes at once, whatever each run's own `parallel`. A run that stops (an episode that keeps
-failing, its cost cap, a writer prompt over its context) does not stop the others; each stop is in that run's
+never sees more than N episodes at once, whatever each run's own `parallel`. A run that pauses or stops (a provider
+outage, an episode that keeps failing, its cost cap, a writer prompt over its context) does not stop the others; each stop is in that run's
 ALERTS.txt. At the end each run's outcome is printed, and the exit status is 1 if any run stopped. Starting the same
 command again resumes every run from where it stopped.
 

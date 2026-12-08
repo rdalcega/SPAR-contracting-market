@@ -1402,8 +1402,13 @@ GPT review of the design. Q30 is of the same family.
   added to the output tokens, so the cost (4.9) and the cost cap count them. Known per-model limits are Vertex's, not the provider's: gpt-oss-120b there
   refuses any forced `tool_choice` (HTTP 400 "Forced tool calling is not supported for this model", checked
   2026-11-25), which the market's turns use.
-- Open: whether this provider is a reading of section 3 you accept, and so whether runs on it count as the same
-  market as runs on `openai_compatible`.
+- Decided (2026-12-07, by the user): the reading is accepted; runs on `vertex` are the same market. Every provider
+  runs the same market: as `README.md` puts it, swapping providers changes nothing but what the provider returns
+  (replies, token counts, costs) and what follows from it. What differs by default is the model: a model reached
+  through one provider is taken as different from the same-named model through another, because it may literally
+  be a different model (weights, quantization, version) or be served with different defaults. Results from
+  different providers are not pooled as one model's unless that is checked. The provider stays: it is the only one
+  that keeps calling Vertex after the first token's hour.
 
 ### Q120. Provider vertex_claude: Claude on Vertex AI, which speaks Anthropic's format, not chat completions
 - Where: `models.md`, section 3, the providers table and its last paragraph ("Another provider (an API that is not
@@ -1423,5 +1428,8 @@ GPT review of the design. Q30 is of the same family.
   reasons as `claude_code`'s do (`refusal` is `content_filter`, so such a summary is unusable, messaging.md 5.3). The
   default's `reasoning: {effort: high}` (OpenRouter's term) becomes `output_config: {effort: high}`, Anthropic's.
   Vertex reports no dollar cost, so a reply costs its tokens at the spec's prices (4.9).
-- Open: whether this provider is a reading of section 3 you accept, and so whether summaries written through it count
-  as the same market as summaries of the same model written through OpenRouter (pilots 4 to 8 used OpenRouter).
+- Decided (2026-12-07, by the user): the reading is accepted; summaries written through `vertex_claude` are the same
+  market. By Q119's rule, Sonnet 5.5 through Vertex is taken as a different summarizer model from Sonnet 5.5 through
+  OpenRouter (pilots 4 to 8). It is nonetheless the summarizer for now, as in
+  `configs/learning/market_deepseek.yaml`, on the assumption that Sonnet called this way summarizes as well as
+  through OpenRouter. The spec's default spec (`config.md` 3.4.1, OpenRouter) stays the code's default.

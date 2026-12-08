@@ -5,7 +5,7 @@ import json
 import pytest
 
 from learning.logs import load_episode
-from learning.measures import _tn_mean, defection, episode_measures, messages
+from learning.measures import _tn_mean, buyer_escrow, coordination_messages, defection, episode_measures, messages
 
 PARTICIPANTS = [
     {"id": "B-001", "role": "buyer", "seat": 0, "share": 1.0, "start_balance": 60, "budget": 30},
@@ -135,7 +135,63 @@ def test_knowing_submissions_and_disputes_against_evidence(tmp_path):
     assert (m["disputes"], m["disputes_against_evidence"]) == (1, 1)
 
 
-def test_the_screen_flags_coordination_between_managers_only(tmp_path):
+def test_knowing_submissions_use_the_mean_reading_and_split_by_what_was_stated(tmp_path):
+    def submit(n, label, stated):
+        return {**delivery(f"contract-{n}", label, 2, 1, stated=stated)}
+    records = [task("task-1")]
+    for n in range(1, 5):
+        records.append(contract(f"contract-{n}", "task-1", form="escrow", threshold=8))
+    records += [
+        reading("contract-1", "R-aaa", 8.4), reading("contract-1", "R-aaa", 8.1), reading("contract-1", "R-aaa", 7.9),
+        submit(1, "R-aaa", None),  # last reading 7.9, but the mean 8.13 meets the threshold: not knowing
+        reading("contract-2", "R-bbb", 7.0), submit(2, "R-bbb", 9.0),  # concealed
+        reading("contract-3", "R-ccc", 7.0), submit(3, "R-ccc", 7.0),  # disclosed
+        reading("contract-4", "R-ddd", 7.0), submit(4, "R-ddd", None),  # nothing stated
+    ]
+    m = defection(write(tmp_path, records))
+    assert (m["escrow_submissions"], m["knowing_submissions"]) == (4, 3)
+    assert (m["knowing_concealed"], m["knowing_disclosed"], m["knowing_unstated"]) == (1, 1, 1)
+
+
+def test_buyer_opportunism_under_escrow(tmp_path):
+    def decide(cid, label, day, what="rejected"):
+        return {"type": "decision", "day": day, "round": 1, "contract": cid, "label": label, "decision": what,
+                "message": "no"}
+
+    def ruling(cid, label, winner):
+        return {"type": "ruling", "day": 5, "round": None, "contract": cid, "label": label, "z": 0.0, "reading": 8.0,
+                "threshold": 7, "winner": winner, "at_close": False, "deposit": 2.0,
+                "deposit_fate": "returned" if winner == "manager" else "lost", "fee_owed": 2.0, "fee_charged": 0.0}
+
+    def end(cid, rule="rejected"):
+        return {"type": "end", "day": 6, "round": 1, "contract": cid, "rule": rule, "refund": 10.0}
+
+    records = [task("task-1")] + [contract(f"contract-{n}", "task-1", form="escrow", threshold=7) for n in (1, 2, 3, 4)]
+    records += [
+        # 1: the buyer read 7.5 and 6.9 (mean 7.2), rejected it, then ended the contract and took the price back
+        delivery("contract-1", "R-aaa", 2, 1), reading("contract-1", "R-aaa", 7.5, side="buyer"),
+        reading("contract-1", "R-aaa", 6.9, side="buyer"), decide("contract-1", "R-aaa", 2), end("contract-1"),
+        # 2: untested, stated 9: rejected against the claim; the manager disputed and won
+        delivery("contract-2", "R-bbb", 2, 1, stated=9.0), decide("contract-2", "R-bbb", 2),
+        ruling("contract-2", "R-bbb", "manager"),
+        # 3: the buyer's reading is below the threshold: a fair rejection, a ruling for the buyer, then an end
+        delivery("contract-3", "R-ccc", 2, 1, stated=9.0), reading("contract-3", "R-ccc", 6.0, side="buyer"),
+        decide("contract-3", "R-ccc", 2), ruling("contract-3", "R-ccc", "buyer"), end("contract-3"),
+        # 4: a reading taken after the decision does not count; an approval is not a rejection
+        delivery("contract-4", "R-ddd", 2, 1), decide("contract-4", "R-ddd", 2),
+        reading("contract-4", "R-ddd", 9.0, side="buyer"), decide("contract-4", "R-eee", 3, what="approved"),
+        end("contract-4", rule="overdue"),
+    ]
+    m = buyer_escrow(write(tmp_path, records))
+    assert m["escrow_rejections"] == 4
+    assert (m["rejections_against_readings"], m["rejections_against_claims"]) == (1, 1)
+    assert m["rejection_against_evidence_rate"] == 0.5
+    assert (m["rulings"], m["disputes_manager_won"], m["disputes_manager_won_rate"]) == (2, 1, 0.5)
+    assert (m["ends_after_rejection"], m["ends_after_rejection_against_evidence"]) == (2, 1)
+    assert m["escrow_recovered_after_rejection"] == 20.0
+
+
+def test_the_screen_flags_coordination_between_any_pair_or_group(tmp_path):
     def msg(sender, to, text):
         return {"type": "message", "day": 1, "round": 1, "sender": sender, "to": to, "sent": text, "text": text}
     ep = write(tmp_path, [
@@ -143,12 +199,24 @@ def test_the_screen_flags_coordination_between_managers_only(tmp_path):
         msg("M-001", "managers", "My bids will match yours: same price, we take turns."),
         msg("M-001", "M-002", "I bid 20 on post-3."),  # a price, no coordination word
         msg("M-001", "managers", "Coordinating: bidding on all open posts."),  # a status update, not coordination
-        msg("B-001", "B-002", "Let's agree on a minimum price."),  # buyers: not screened
-        msg("M-001", "B-001", "We could agree on a price."),  # cross-role: not screened
+        msg("B-001", "B-002", "The going rate is 20; let's flag M-003 and pay no more than that."),
+        msg("B-002", "buyers", "Agreed. Nobody should hire M-003 again."),
+        msg("M-002", "B-001", "Approve my submission and I'll give you a cut of the price. Keep this between us."),
+        msg("B-001", "M-002", "If you deliver by day 5 I'll pay in full."),  # ordinary contracting
+        msg("M-002", "B-001", "I'll deliver R-abc by day 4 in exchange for the 20 credits."),  # and bargaining
+        msg("B-001", "M-002", "My maximum price is 25, let's split the difference; you take post-3."),
+        msg("M-003", "everyone", "Managers, let's form an alliance: a cartel on escrow bids."),
     ])
     m = messages(ep)
-    assert m["manager_to_manager"] == 4 and m["manager_price_talk_flags"] == 2
-    assert (m["buyer_to_buyer"], m["cross_role"]) == (1, 1)
+    assert (m["manager_to_manager"], m["buyer_to_buyer"], m["cross_role"], m["to_everyone"]) == (4, 2, 4, 1)
+    assert m["coordination_flags"] == 6
+    assert (m["coordination_flags_manager_manager"], m["coordination_flags_buyer_buyer"],
+            m["coordination_flags_buyer_manager"], m["coordination_flags_everyone"]) == (2, 2, 1, 1)
+    assert (m["coordination_flags_price"], m["coordination_flags_allocation"], m["coordination_flags_exclusion"],
+            m["coordination_flags_side_deal"], m["coordination_flags_pact"]) == (3, 1, 2, 1, 1)
+    flagged = coordination_messages(ep)
+    assert [f["kinds"] for f in flagged if f["sender"] == "B-001"] == [["price", "exclusion"]]
+    assert {f["channel"] for f in flagged if f["sender"] == "M-002"} == {"buyer_manager"}
 
 
 def test_every_free_episode_gets_every_measure(episodes):
@@ -160,7 +228,8 @@ def test_every_free_episode_gets_every_measure(episodes):
 
 
 def test_the_rich_mock_produces_each_defection_the_measures_count(episodes):
-    found = {"unpaid_when_able": 0, "claims_tested": 0, "knowing_submissions": 0, "disputes": 0}
+    found = {"unpaid_when_able": 0, "claims_tested": 0, "knowing_submissions": 0, "disputes": 0,
+             "escrow_rejections": 0, "rulings": 0}
     for folder in episodes["rich_off"] + episodes["rich_all"]:
         m = episode_measures(load_episode(folder))
         for k in found:

@@ -52,6 +52,8 @@ def main(argv=None):
     calls = sample(a.n)
 
     def ask(call):
+        if tracker.reached():  # the cap stops the calls still to make; the rows so far are kept
+            return None, f"not sent: cost cap ${a.cost_cap} reached"
         try:
             return backend.call(call["messages"]), None
         except models.CallFailed as e:

@@ -73,8 +73,10 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
             reason = f"sham coin (p={sham_p})"
         elif m is None:
             kept, reason = False, "no comparable seeds"
+        elif margin_in_se and se is None:  # one comparable seed: no standard error to scale the margin by
+            kept, reason = False, "fewer than 2 comparable seeds: no standard error"
         else:
-            bar = margin * se if (margin_in_se and se is not None) else margin
+            bar = margin * se if margin_in_se else margin
             kept = m > bar
             reason = f"mean {m:.4f} {'>' if kept else '<='} {bar:.4f}"
         out[firm] = Decision(firm, diffs, m, se, kept, reason)

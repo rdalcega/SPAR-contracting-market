@@ -1,19 +1,27 @@
 # Pilot 8, the loop pilot: Compete and Sham on the learning market, 2 runs of 2 generations (decided 2026-12-02),
-# writer = the agents' own model. It measures acceptance rates (Compete's sets Sham's keep probability for the main
-# runs), whether instructions drift, and the real time and cost per generation. Run indices 90 and 91 keep its
+# writer = the agents' own model. It measures acceptance rates, whether instructions drift, and the real time and
+# cost per generation. Run indices 90 and 91 keep its
 # training seeds (910,000 and up) apart from the main runs'. Sham's sham_p is a placeholder here.
 #
-# The margin is the main runs' (1 standard error of each firm's own paired difference), so the acceptance rate
-# carries over to them. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
+# The margin is 1 standard error of each firm's own paired difference, the main runs' rule when pilot 8 ran. The
+# main runs have since moved to margin 0 and sham_p 0.5 (2026-12-07, main_runs.yaml), so pilot 8's acceptance rates
+# no longer set anything there; an extension keeps pilot 8's own rule. Cap: 40 episodes a run (8 starting + 2 x 16) at about $3.88 in the tracker's dollars (list
 # price for every input token; the bill, with cached input, is about $2.70 an episode), plus the writer.
 #
-# Pilot 8 ran its summarizer through OpenRouter. market_deepseek.yaml now sends it to Vertex (2026-12-04), and a
-# resume reads the market file afresh, so an extension would write its summaries through Vertex.
-# To extend to 4 generations later, raise generations to 4 and cost_cap_usd to about 300 and run the same command:
-# the runs go on from generation 3 as if they had not stopped, except for the summarizer's provider. Change nothing
-# else; a resume that changes anything but generations, the cap, parallel, episode_retries or max_dropped_seeds is
-# refused (learning/loop.py).
+# The market is market_deepseek_pilot8.yaml, the market file exactly as pilot 8 ran it: a resume compares the whole
+# loaded market with the run's own, and market_deepseek.yaml has since moved the summarizer to Vertex (2026-12-04),
+# so pointing a resume at it is refused. An extension therefore keeps pilot 8's summarizer, Claude through OpenRouter.
+# Today's code does not resume pilot 8. Since 2026-12-07 the writer's prompt shows every version in full, the tests
+# between them, and digests of both versions of a test (8 by default), and a run started before that is refused, so
+# no writer changes format mid-run. To extend to 4 generations later, run from a worktree of commit 0a1842f (the
+# last code with the prompt pilot 8 ran on, plus the opening paragraph) with runs/learning linked into it, raise
+# generations to 4 and cost_cap_usd to about 300 there, and run the same command: the runs go on from generation 3
+# on the same market and spec. Not quite as if they had not stopped: at that commit a firm without a revision draws its next digests from all its plays, not half, a generation
+# waits for every seed rather than dropping one (pilot 8 dropped none), and the writer's prompt opens with a paragraph
+# on its role. Change nothing else; a resume that changes anything but generations, the cap, parallel or
+# episode_retries is refused (learning/loop.py).
 #
+#   git worktree add ../pilot8-extension 0a1842f   (then, in it:)
 #   python -m learning.launch --max-episodes 32 configs/learning/pilot8_loop.yaml
 - &run
   name: pilot8_compete
@@ -23,7 +31,7 @@
   seeds_per_generation: 8
   margin: 1.0
   margin_in_se: true
-  market: configs/learning/market_deepseek.yaml
+  market: configs/learning/market_deepseek_pilot8.yaml
   writer: &deepseek
     provider: vertex
     base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi

@@ -5,6 +5,8 @@ version (-1) as the table says; on the second play of the same seed, every firm 
 5 columns of an 8x8 Hadamard matrix, so each firm plays its revision in exactly half the episodes and, in each firm's
 comparison, the other firms' switches and their pairwise interactions cancel exactly. With another number of seeds the
 table is drawn at random with each column balanced as nearly as possible (unbiased on average, not exact).
+Every firm learns at once; the biases this brings (blind to interactions, a three-way alias for four of the five
+firms with 8 seeds) are kept by decision and listed in learning/README.md, "How revisions are judged".
 """
 
 import itertools

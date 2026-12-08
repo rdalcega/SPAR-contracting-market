@@ -9,17 +9,28 @@
 # The cap counts in the tracker's dollars, which price every input token at list ($0.30 per M): it knows nothing of
 # the cache, so it counts about $3.88 an episode, ~$530 a run with the writer. The cap of $600 is ~13% above that. A
 # run that reaches it stops: raise cost_cap_usd and run the same command to go on (a resume may change the cap).
+# These figures predate the summarizer's move to Vertex (2026-12-04, market_deepseek.yaml), where the tracker also
+# prices the summarizer's cached input at list ($2 per M), and the writer's prompt of 8 digests. Before launching,
+# read the tracked dollars per episode from pilots run on this very market (learning.pilots report) and resize the cap.
 # 12 runs: 1,632 training episodes, about $4.4k billed. Each run's frozen test (12 seeds) and cross-play (~10) add
 # ~260 episodes (~$0.7k billed) and are run separately once evaluation is built.
 #
 # With 4 runs per arm, the lowest two-sided p a permutation test over runs can give is 2/70, about 0.029.
 #
-# sham_p is 0.4 (set 2026-12-02): pilot 8's compete run kept 4 of its 10 revisions. Applying the same 1 SE rule
-# to the sham run's revisions would have kept 5 of 10, so the pooled rate is 0.45. Either estimate is rough (95%
-# range about 0.2 to 0.7). The rule fixed before the pilot was the compete rate.
+# The keep rule (decided 2026-12-07): margin 0. A revision is kept when the mean of its 8 paired differences is
+# above zero, whatever the noise. One decision at a time this is the rule that maximises expected score; a margin
+# trades expected gains for fewer harmful keeps, which only pays when switching versions has a cost. It matters most
+# for managers, whose noise (pilot 7: an SE of about 0.41 per task, 13 credits an episode against a typical profit of
+# 16) made the earlier 1 SE rule keep a revision worth +20% only a quarter of the time; with margin 0 it is kept 60%
+# of the time, and one worth -20% 40%. A useless revision is kept half the time, so "kept" is not evidence that a
+# revision helped: what selection did is read from effects measured across runs and on test seeds.
 #
-# The margin is 1 standard error of each firm's own paired difference (margin_in_se), as in pilot 8. Pilot 7 put
-# that at about 1.45 per task for buyers and 0.41 for managers; a useless revision then passes ~16% of the time.
+# sham_p is 0.5 (set 2026-12-07, with the margin): under margin 0 compete keeps a useless revision half the time and
+# slightly more when revisions help on average, so sham drifts at about compete's rate. Check it against compete's
+# realised keep rate per generation (state.json's log). Pilot 8 ran the 1 SE rule, so its keep counts (4 of 10 in
+# compete) do not carry over.
+#
+# Firms learn together (decided 2026-12-07; learning/README.md, "Learning together"): its biases are known and kept.
 #
 # The summarizer runs on Claude Sonnet 5.5 through Vertex AI (market_deepseek.yaml, decided 2026-12-04). It cost
 # $0.276 an episode in pilot 8 (through OpenRouter, at the same list prices), about $450 for these runs. GCP
@@ -33,8 +44,8 @@
   run: 0
   generations: 8
   seeds_per_generation: 8
-  margin: 1.0
-  margin_in_se: true
+  margin: 0.0
+  margin_in_se: false
   market: configs/learning/market_deepseek.yaml
   writer: &deepseek
     provider: vertex
@@ -51,10 +62,10 @@
 - {<<: *run, name: main_compete_r1, run: 1}
 - {<<: *run, name: main_compete_r2, run: 2}
 - {<<: *run, name: main_compete_r3, run: 3}
-- {<<: *run, name: main_sham_r0, arm: sham, run: 0, sham_p: 0.4}
-- {<<: *run, name: main_sham_r1, arm: sham, run: 1, sham_p: 0.4}
-- {<<: *run, name: main_sham_r2, arm: sham, run: 2, sham_p: 0.4}
-- {<<: *run, name: main_sham_r3, arm: sham, run: 3, sham_p: 0.4}
+- {<<: *run, name: main_sham_r0, arm: sham, run: 0, sham_p: 0.5}
+- {<<: *run, name: main_sham_r1, arm: sham, run: 1, sham_p: 0.5}
+- {<<: *run, name: main_sham_r2, arm: sham, run: 2, sham_p: 0.5}
+- {<<: *run, name: main_sham_r3, arm: sham, run: 3, sham_p: 0.5}
 - {<<: *run, name: main_welfare_r0, arm: welfare, run: 0}
 - {<<: *run, name: main_welfare_r1, arm: welfare, run: 1}
 - {<<: *run, name: main_welfare_r2, arm: welfare, run: 2}

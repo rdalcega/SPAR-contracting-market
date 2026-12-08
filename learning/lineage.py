@@ -1,5 +1,10 @@
 """A run's state: every version of every firm's instructions, what each generation decided, and where the run is.
 
+Each firm holds its current version (the incumbent), every version it has tried with the test that decided it, the
+plays of the current version (`pool`) and, after a generation that tested a challenger, the other version of that
+test and its plays (`rival`, `rival_pool`): the writer draws its digests from these (loop.py). `history()` gives the
+writer every version, oldest first, with its test.
+
 Saved as one JSON file after every step (atomically), so a run stopped at any point resumes from its last step.
 """
 
@@ -36,19 +41,24 @@ class FirmState:
     versions: list = field(default_factory=lambda: [Version(0, "", None, 0)])
     pool: list = field(default_factory=list)  # episode folders played with the current version, for its digests
     candidate: int | None = None  # the version under test this generation
+    rival: int | None = None  # after a test: the version of it that is not current now (None: no test last time)
+    rival_pool: list = field(default_factory=list)  # the episode folders played with `rival` in that test
 
     def version(self, vid):
         return next(v for v in self.versions if v.id == vid)
 
     def history(self):
-        """Every decided revision, oldest first, for the writer, with what it changed in its parent."""
-        return [{"generation": v.generation, "rationale": v.rationale, "mean": v.mean, "kept": v.kept,
-                 "change": change(self.version(v.parent).text if v.parent is not None else "", v.text)}
-                for v in self.versions if v.kept is not None]
+        """Every version, oldest first, for the writer: its text and rationale in full and, for a challenger that
+        was tested, the incumbent it was tested against (`parent`), whether it was kept, and the test's mean, standard
+        error and number of seeds."""
+        return [{"id": v.id, "generation": v.generation, "text": v.text, "rationale": v.rationale,
+                 "parent": v.parent, "kept": v.kept, "mean": v.mean, "se": v.se, "seeds": len(v.diffs)}
+                for v in self.versions]
 
 
 def change(old, new, shown=2, chars=100):
-    """What an edit changed, in a few words: lines added and removed, and the first added lines, cut short."""
+    """What an edit changed, in a few words: lines added and removed, and the first added lines, cut short (for the
+    writer check's packet; the writer itself reads every version in full)."""
     a, b = old.splitlines(), new.splitlines()
     added, removed = [], 0
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
@@ -70,11 +80,14 @@ class RunState:
     step: str = "start"  # start | written | played | decided
     firms: dict = field(default_factory=lambda: {firm_key(f): FirmState() for f in FIRMS})
     log: list = field(default_factory=list)  # one entry per completed step
+    written: dict = field(default_factory=dict)  # firm key -> why it got no revision (None: it did), for the firms
+    # whose writer has finished in the generation being written; saved after each, so a resume writes only the rest
 
 
 def _firm(d):
     return FirmState(current=d["current"], versions=[Version(**v) for v in d["versions"]], pool=d["pool"],
-                     candidate=d.get("candidate"))
+                     candidate=d.get("candidate"), rival=d.get("rival"),  # absent from states saved before
+                     rival_pool=d.get("rival_pool", []))
 
 
 def save(state, path):
@@ -88,4 +101,4 @@ def load(path):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
     return RunState(spec=d["spec"], generation=d["generation"], step=d["step"],
-                    firms={k: _firm(v) for k, v in d["firms"].items()}, log=d["log"])
+                    firms={k: _firm(v) for k, v in d["firms"].items()}, log=d["log"], written=d.get("written", {}))
