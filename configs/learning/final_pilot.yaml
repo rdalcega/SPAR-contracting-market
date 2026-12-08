@@ -1,5 +1,5 @@
-# Final pilot (set up 2026-12-08): pilot8r_compete, the pilot 8 rerun's compete run, extended from 2 to 16
-# generations, to choose how many generations the main runs play. No end criterion: all 16 are played and the
+# Final pilot (set up 2026-12-08): pilot8r_compete, the pilot 8 rerun's compete run, extended from 2 to 14
+# generations, to choose how many generations the main runs play. No end criterion: all 14 are played and the
 # choice of G is made afterwards from the run's results.
 #
 # This is the same run, resumed: its spec is pilot8_rerun.yaml's compete entry with only `generations` and
@@ -9,13 +9,13 @@
 #
 #   python -m learning.launch --max-episodes 16 configs/learning/final_pilot.yaml
 #
-# Size: 14 more generations x 16 = 224 episodes. The rerun tracked ~$3.17 an episode with the writer (list price
-# for every input token; the bill is ~$2.35); 224 x 3.17 = ~$710 on top of the $104 already counted, so the cap of
-# $950 leaves ~15% for markets that run longer as the firms learn. At ~2 to 2.5 hours a generation, ~30 to 35 hours.
+# Size: 12 more generations x 16 = 192 episodes (decided 2026-12-08: 14 in all, not 16). The rerun tracked ~$3.17 an episode with the writer (list price
+# for every input token; the bill is ~$2.35); 192 x 3.17 = ~$610 on top of the $104 already counted, so the cap of
+# $820 leaves ~15% for markets that run longer as the firms learn. At ~2 to 2.5 hours a generation, ~24 to 30 hours.
 - name: pilot8r_compete
   arm: compete
   run: 90
-  generations: 16
+  generations: 14
   seeds_per_generation: 8
   margin: 0.0
   margin_in_se: false
@@ -30,5 +30,5 @@
     max_tokens: 32000
     extra_body: {chat_template_kwargs: {thinking: true}}
   writer_context_tokens: 1000000
-  cost_cap_usd: 950
+  cost_cap_usd: 820
   out: runs/learning
