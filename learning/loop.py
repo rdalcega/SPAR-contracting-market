@@ -12,6 +12,11 @@ A run's spec (YAML) holds:
   margin, margin_in_se keep a revision when its mean difference > margin (x its standard error if margin_in_se)
                        (the main runs: margin 0, learning/README.md, "How revisions are judged")
   sham_p               the sham arm's probability of keeping a revision
+  yoke                 sham only: the name of another run in the same `out` (compete or welfare, normally the one
+                       with the same `run`) whose decisions this run copies in place of the coin: each firm keeps
+                       its revision in generation g exactly when the same firm did there, so the sham changes
+                       versions as often as that run. sham_p is then unused. The run waits for that generation's
+                       decision before deciding its own, so both should be launched together (default: none)
   loss_weight          welfare arm: the extra weight on participants' losses in the market's score (default 1:
                        every credit lost counts twice; objective.py)
   digests              digests in each writer prompt (default 8). After a test, in every arm but sham: half from
@@ -62,7 +67,9 @@ from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer,
 
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
             "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
-            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
+            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
+            "yoke": None}
+YOKE_POLL_S = 30  # how often a yoked run looks again for the decision it copies
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
 
@@ -132,9 +139,33 @@ def check_spec(spec):
         raise ValueError(f"arm compete_no_messages needs message_channels off, not {channels!r}")
     if spec["writer"] != "mock" and not spec["writer_context_tokens"]:
         raise ValueError("a real writer needs writer_context_tokens: its context window on the endpoint")
+    if spec["yoke"] is not None:
+        if spec["arm"] != "sham":
+            raise ValueError(f"only a sham run may be yoked, not a {spec['arm']} run")
+        if not isinstance(spec["yoke"], str) or spec["yoke"] in ("", spec["name"]):
+            raise ValueError(f"yoke must name another run, not {spec['yoke']!r}")
     if spec["parallel"] is None:
         spec["parallel"] = 2 * spec["seeds_per_generation"]
     return spec
+
+
+def _yoked(spec, g):
+    """{firm: kept} from the yoked run's decision for generation g, read from its state file. Waits (polling every
+    YOKE_POLL_S) until that run has decided g, saying once that it waits."""
+    path = os.path.join(spec["out"], spec["yoke"], "state.json")
+    said = False
+    while True:
+        if os.path.exists(path):
+            other = lineage.load(path)
+            if other.spec.get("arm") == "sham":
+                raise ValueError(f"{spec['yoke']} is a sham run: a yoke copies a run whose decisions are measured")
+            entry = next((e for e in other.log if e.get("step") == "decided" and e.get("generation") == g), None)
+            if entry is not None:
+                return {firm: bool(entry["decisions"][firm_key(firm)]["kept"]) for firm in design.FIRMS}
+        if not said:
+            _say(f"{spec['name']}: generation {g} waits for {spec['yoke']}'s decision, which it copies")
+            said = True
+        time.sleep(YOKE_POLL_S)
 
 
 def _not_ok(folders):
@@ -239,7 +270,7 @@ def _run(spec, writer_factory, limiter):
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
             decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
-                               loss_weight=spec["loss_weight"])
+                               loss_weight=spec["loss_weight"], yoked=_yoked(spec, g) if spec["yoke"] else None)
             entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
