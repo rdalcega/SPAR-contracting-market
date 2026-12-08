@@ -3,9 +3,10 @@
 # the last test, the opening paragraph) and the main runs' keep rule (margin 0, sham_p 0.5) before launch.
 #
 # What stays as in pilot 8, so the two compare: the same seeds (runs 90 and 91), the same market
-# (market_deepseek_pilot8.yaml, summarizer through OpenRouter), the same writer model. What changes: the code, the
-# keep rule, and 3 generations instead of 2, so that generation 3's writer reads a test between two written
-# versions with its numbers (compete) or without them (sham), which pilot 8 never reached.
+# (market_deepseek_pilot8.yaml, summarizer through OpenRouter), the same writer model and the same 2 generations.
+# What changes: the code and the keep rule. Generation 2's writer reads generation 1's test (a challenger against
+# the empty starting version) with its numbers in compete and without them in sham; no writer here reads a test
+# between two written versions, which only a third generation would reach (decided 2026-12-08: 2, as pilot 8).
 #
 # The starting batch is pilot 8's own: its episodes depend only on the seeds and the market (no instructions yet),
 # so copying pilot 8's g00 folders in before the first run makes the loop find them ok and play nothing new. Do it
@@ -16,13 +17,13 @@
 #   cp -R runs/learning/pilot8_sham/g00 runs/learning/pilot8r_sham/
 #   python -m learning.launch --max-episodes 32 configs/learning/pilot8_rerun.yaml
 #
-# Size: 3 generations x 16 = 48 new episodes a run, 96 in all, plus 15 writer calls a run with 8 digests each
+# Size: 2 generations x 16 = 32 new episodes a run, 64 in all, plus 10 writer calls a run with 8 digests each
 # (~110k tokens a prompt). Pilot 8 tracked $3.30 an episode with its writer; the cap leaves ~30% over that.
 - &run
   name: pilot8r_compete
   arm: compete
   run: 90
-  generations: 3
+  generations: 2
   seeds_per_generation: 8
   margin: 0.0
   margin_in_se: false
@@ -37,7 +38,7 @@
     max_tokens: 32000
     extra_body: {chat_template_kwargs: {thinking: true}}
   writer_context_tokens: 1000000
-  cost_cap_usd: 210
+  cost_cap_usd: 140
   out: runs/learning
 - <<: *run
   name: pilot8r_sham
