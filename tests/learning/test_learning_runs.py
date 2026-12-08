@@ -411,6 +411,34 @@ def test_the_writer_pauses_with_the_run(tmp_path, monkeypatch):
         complete([{"role": "user", "content": "go"}])
 
 
+def test_a_harness_writer_gets_its_retry_as_one_message(tmp_path, monkeypatch):
+    sent = []
+
+    class Backend:
+        def call(self, msgs):
+            sent.append(msgs)
+            return "no tags" if len(sent) == 1 else "<instructions>Test twice.</instructions><rationale>r</rationale>"
+
+    monkeypatch.setattr(models, "backend", lambda spec, llm, tracker, **kw: Backend())
+    monkeypatch.setattr(writer, "resolve_writer", lambda spec, llm: spec)
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    fs = firm_after_two_tests()
+    for provider, folded in (("claude_code", True), ("codex", True), ("vertex", False)):
+        sent.clear()
+        complete = writer.model_writer({"provider": provider}, {}, tracker)
+        result = revise(complete, "RULES", fs.history(), fs.current, [(fs.current, "DIGEST")], role="manager")
+        assert result.instructions == "Test twice."
+        prompt = result.attempts[0]["messages"][0]["content"]
+        assert sent[0] == [{"role": "user", "content": prompt}]
+        assert len(result.attempts[1]["messages"]) == 3  # the record keeps the conversation unfolded
+        if folded:
+            assert [m["role"] for m in sent[1]] == ["user"]
+            assert sent[1][0]["content"].startswith(
+                prompt + "\n\n== YOUR PREVIOUS REPLY ==\nno tags\n\nYour reply could not be used: ")
+        else:
+            assert sent[1] == result.attempts[1]["messages"]
+
+
 def test_an_outage_pauses_every_episode_at_its_last_day_and_the_same_command_resumes_them(tmp_path, monkeypatch):
     out = str(tmp_path)
     watched = os.path.join(episodes.episode_folder(out, 1, 0), "checkpoint.pickle")
