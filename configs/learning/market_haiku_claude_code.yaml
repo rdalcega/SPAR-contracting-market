@@ -1,0 +1,23 @@
+# The learning market on a Claude subscription: as market_deepseek.yaml (the full-length market of the spec's
+# defaults, every message channel on), but every seat and the summarizer on Claude Haiku 5.5 at medium effort through
+# Claude Code (provider claude_code), as in configs/claude_code_haiku55_medium_all.yaml. For exploratory runs only
+# (haiku_compete.yaml), not the main runs.
+#
+# Needs CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) in the environment or .env. Nothing is billed per token: the
+# prices are the API's list prices, which set the participants' token charges in the market and the cost cap (a
+# notional dollar figure). Each episode keeps about six Claude Code processes alive: on an 8 GB machine, watch for
+# swapping above two at a time. A call may take up to 1200 s, as in the earlier Haiku run: a Claude Code turn is one attempt.
+name: learning_market_haiku_claude_code
+message_channels: all
+models:
+  buyers: &haiku
+    provider: claude_code
+    model: claude-haiku-5-5
+    price_in_per_m: 0.10
+    price_out_per_m: 0.50
+    temperature: null
+    extra_body: {reasoning: {effort: medium}}
+  managers: *haiku
+  summarizer: *haiku
+llm:
+  timeout_s: 1200
