@@ -32,7 +32,9 @@ A run's spec (YAML) holds:
                        when every one of its episodes is ok: one still failing after its retries pauses the run,
                        and the same command resumes it once the cause is fixed. No seed is ever dropped
   cost_cap_usd         dollar cap on all calls of this run (agents' and the writer's), across invocations: the
-                       spend is kept in <out>/<name>/spend.json, so a resume goes on counting from it
+                       spend is kept in <out>/<name>/spend.json, so a resume goes on counting from it. Not a hard
+                       ceiling: the cap is checked before each call, as the market does, so the calls already under
+                       way when it is reached (about one round of each running episode) still finish and count
   out                  root folder
 
 The run resumes from its state file after a stop at any step. Anything that needs a look (episodes retried,
@@ -52,7 +54,7 @@ from market import run as market_run
 from . import design, lineage
 from .accept import decide
 from .digest import DigestConfig, build_digest
-from .episodes import Paused, RunTracker, episode_folder, run_plays
+from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
@@ -120,8 +122,8 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
-    for key in ("digests", "max_prompts"):
-        if not isinstance(spec[key], int) or spec[key] < 1:
+    for key in ("seeds_per_generation", "digests", "max_prompts"):
+        if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
     if spec["arm"] not in ARMS:
         raise ValueError(f"unknown arm {spec['arm']!r}; one of {', '.join(ARMS)}")
@@ -159,15 +161,15 @@ def run_loop(spec, writer_factory=None, limiter=None):
     """Run (or resume) one run. writer_factory(firm, generation, tracker) -> complete(messages) -> text. limiter: a
     semaphore shared with other runs in the same process, capping the episodes running at once across them."""
     spec = check_spec(spec)
-    os.makedirs(os.path.join(spec["out"], spec["name"]), exist_ok=True)
-    try:
-        return _run(spec, writer_factory, limiter)
-    except (Paused, NotOk) as e:
-        _alert(spec, f"PAUSED. {e}")
-        raise
-    except Exception as e:
-        _alert(spec, f"stopped: {type(e).__name__}: {e}")
-        raise
+    with only_one(os.path.join(spec["out"], spec["name"])):  # refused before the try: the running one's alerts
+        try:                                                  # are its own
+            return _run(spec, writer_factory, limiter)
+        except (Paused, NotOk) as e:
+            _alert(spec, f"PAUSED. {e}")
+            raise
+        except Exception as e:
+            _alert(spec, f"stopped: {type(e).__name__}: {e}")
+            raise
 
 
 def _run(spec, writer_factory, limiter):

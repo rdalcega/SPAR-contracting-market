@@ -32,14 +32,13 @@ import yaml
 
 from . import design
 from .digest import DigestConfig, build_digest
-from .episodes import episode_folder
+from .episodes import RunTracker, episode_folder, only_one
 from .firm import contract_profit, firm_data
 from .lineage import change
 from .logs import load_episode
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
 from .writer import messages, model_writer, resolve_writer, revise, rules_text
 
-from market import models
 
 PROMPTS_PER_FIRM = 2
 DIGESTS = 8  # the loop's default
@@ -114,22 +113,47 @@ def _number(text):
     return float(m[0]) if m else None
 
 
+def _same_check(out, check):
+    """A resume reuses saved prompts by index, so it must be the same check: the same arm, writer, baseline and
+    prompt layout, kept in check.json (a folder from before check.json is checked on its rows' digests and arm)."""
+    path, rows = os.path.join(out, "check.json"), _rows(out)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+        changed = sorted(k for k in set(kept) | set(check) if kept.get(k) != check.get(k))
+        if changed:
+            raise ValueError(f"{out} holds another check (it differs in {', '.join(changed)}; kept in {path}). Give "
+                             f"the same check, or a new --out")
+        return
+    older = sorted({len(r["seeds"]) for r in rows} - {DIGESTS})
+    if older:
+        raise ValueError(f"{out} holds prompts with {', '.join(map(str, older))} digests, not {DIGESTS}: an earlier "
+                         f"layout of the writer's prompt. Give a new --out")
+    if any(r.get("arm", "compete") != check["arm"] for r in rows):
+        raise ValueError(f"{out} holds prompts of another arm than {check['arm']}. Give a new --out")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(check, f, indent=1)
+
+
 def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None, arm="compete"):
-    os.makedirs(out, exist_ok=True)
+    """Run (or resume) the check in `out`. Its spend is kept in out/spend.json, so a resume counts against the same
+    cap, and one process at a time may run it."""
+    with only_one(out):
+        return _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm)
+
+
+def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
     llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5, "network_patience_s": 900,
            **(llm or {})}
-    tracker = models.CostTracker(cost_cap)
+    _same_check(out, json.loads(json.dumps({"arm": arm, "writer": writer_spec, "llm": llm, "digests": DIGESTS,
+                                            "baseline": os.path.abspath(baseline_dir)})))
+    tracker = RunTracker(cost_cap, os.path.join(out, "spend.json"))
+    if tracker.reached():
+        raise RuntimeError(f"cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")
     complete = model_writer(writer_spec, llm, tracker)
     reply_tokens = resolve_writer(writer_spec, llm)["max_tokens"]
     path = os.path.join(out, "results.jsonl")
-    done = set()
-    if os.path.exists(path):
-        rows = _rows(out)
-        older = sorted({len(r["seeds"]) for r in rows} - {DIGESTS})
-        if older:  # a resume reuses saved prompts by index: never mix prompts of two layouts in one check
-            raise ValueError(f"{path} holds prompts with {', '.join(map(str, older))} digests, not {DIGESTS}: an "
-                             f"earlier layout of the writer's prompt. Give a new --out")
-        done = {r["prompt"] for r in rows}
+    done = {r["prompt"] for r in _rows(out)}
     for firm, i, seeds in plan():
         if i in done:
             continue
@@ -167,6 +191,9 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
 
 
 def _rows(out):
+    """The saved results, by prompt; none before the first is saved."""
+    if not os.path.exists(os.path.join(out, "results.jsonl")):
+        return []
     with open(os.path.join(out, "results.jsonl"), encoding="utf-8") as f:
         return sorted((json.loads(line) for line in f if line.strip()), key=lambda r: r["prompt"])
 

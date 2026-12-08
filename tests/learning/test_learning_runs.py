@@ -153,6 +153,17 @@ def test_a_resume_may_add_generations_but_not_change_what_the_run_plays_or_keeps
     assert state.generation == 2
 
 
+def test_a_run_that_is_running_cannot_be_started_again(tmp_path):
+    with episodes.only_one(str(tmp_path / "r")):  # as another process running the same run
+        with pytest.raises(RuntimeError, match="in use by another process"):
+            run_loop(spec(tmp_path))
+        with pytest.raises(RuntimeError, match="in use"):
+            episodes.only_one(str(tmp_path / "r")).__enter__()
+    assert not os.path.exists(tmp_path / "r" / "state.json")  # refused before reading or writing anything
+    assert not os.path.exists(tmp_path / "r" / "ALERTS.txt")  # and the running one's alerts are left alone
+    assert run_loop(spec(tmp_path)).generation == 1  # free again once it stops
+
+
 def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tmp_path):
     from learning.loop import check_resume
     now = check_spec(spec(tmp_path))
@@ -499,10 +510,11 @@ def test_max_dropped_seeds_is_refused(tmp_path):
         check_spec(spec(tmp_path, max_dropped_seeds=1))
 
 
-def test_a_spec_without_digests_is_refused(tmp_path):
-    for bad in (0, -1, 2.5):
-        with pytest.raises(ValueError, match="digests must be"):
-            check_spec(spec(tmp_path, digests=bad))
+def test_a_spec_without_seeds_digests_or_versions_to_show_is_refused(tmp_path):
+    for key in ("seeds_per_generation", "digests", "max_prompts"):
+        for bad in (0, -1, 2.5, True):
+            with pytest.raises(ValueError, match=f"{key} must be"):
+                check_spec(spec(tmp_path, **{key: bad}))
 
 
 def test_a_firm_without_a_revision_draws_its_next_digests_from_every_play(tmp_path):
@@ -544,6 +556,14 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
     with pytest.raises(PromptTooLong):
         revise(lambda m: called.append(m), "r" * 30_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=12_000, reply_tokens=4_000, role="buyer")
     assert not called
+
+
+def test_a_retry_that_would_outgrow_the_writers_context_is_not_sent_and_the_firm_keeps_its_version():
+    calls = []
+    complete = lambda m: calls.append(m) or "x" * 9_000  # an unusable reply of about 3,000 tokens
+    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=4_000,
+               reply_tokens=1_000, role="buyer")  # the first prompt fits; with that reply added, the retry does not
+    assert len(calls) == 1 and not r.ok and "would not fit the writer's context" in r.attempts[-1]["why"]
 
 
 def test_a_writer_prompt_over_the_context_stops_the_run_and_is_recorded(tmp_path):

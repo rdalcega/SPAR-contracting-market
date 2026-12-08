@@ -238,11 +238,14 @@ def _spec(agent):
                                          "login)")
         if agent and spec["provider"] == "vertex_claude":
             _fail(f"{path}.provider", "vertex_claude serves only the summarizer (it carries no functions)")
-        if agent and spec["provider"] not in FREE_PROVIDERS:
+        # Vertex reports no cost, so without prices its calls would count nothing towards the cost cap: required in
+        # every spec of a gcloud provider (the summarizer's too), as in every agent spec of a provider that is not free
+        if (agent or spec["provider"] in GCLOUD_PROVIDERS) and spec["provider"] not in FREE_PROVIDERS:
             for k in ("price_in_per_m", "price_out_per_m"):
                 if not spec.get(k, 0) > 0:
                     _fail(f"{path}.{k}", "is required, a number > 0, in an agent spec of a provider that is "
-                                         "not free (mock, ollama)")
+                                         "not free (mock, ollama) and in any spec of a gcloud provider (vertex, "
+                                         "vertex_claude), which reports no cost")
         return spec
 
     return check

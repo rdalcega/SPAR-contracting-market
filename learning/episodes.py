@@ -28,6 +28,7 @@ semaphore shared by every run in one process, learning/launch.py) caps the episo
 """
 
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -41,6 +42,21 @@ from . import hook
 
 def episode_name(seed, play):
     return f"s{seed}_p{play}"
+
+
+@contextlib.contextmanager
+def only_one(folder):
+    """Hold an exclusive lock on `folder` (its .lock file) while the block runs: a second process, or thread, on the
+    same run, pilot or check stops here, before it reads any state or spends anything. The lock goes with the
+    process, so a run that crashed leaves none behind."""
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, ".lock"), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f"{folder} is in use by another process (or another run of the same launch): let it "
+                               f"finish or stop it before running this again") from None
+        yield
 
 
 def episode_folder(out_dir, seed, play):

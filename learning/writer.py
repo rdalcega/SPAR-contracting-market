@@ -203,10 +203,16 @@ def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm=
     revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. With
     `context_tokens`, the prompt is checked first (check_prompt)."""
     msgs = messages(rules, versions, current, digests, cap, arm, loss_weight, max_prompts, role=role)
-    if context_tokens:
-        check_prompt(msgs, context_tokens, reply_tokens)
     attempts = []
-    for _ in range(retries + 1):
+    for n in range(retries + 1):
+        if context_tokens:  # a retry also carries the unusable reply, so every call is checked
+            try:
+                check_prompt(msgs, context_tokens, reply_tokens)
+            except PromptTooLong:
+                if n == 0:
+                    raise  # the first prompt itself does not fit: the run stops
+                attempts[-1]["why"] += "; the retry, with this reply, would not fit the writer's context"
+                break  # no usable revision: the firm keeps its current version
         reply = complete(msgs)
         text, reasoning = (reply.text, reply.reasoning) if isinstance(reply, models.Reply) else (reply, "")
         instructions, rationale, why = parse(text, cap)

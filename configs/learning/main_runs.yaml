@@ -9,6 +9,9 @@
 # The cap counts in the tracker's dollars, which price every input token at list ($0.30 per M): it knows nothing of
 # the cache, so it counts about $3.88 an episode, ~$530 a run with the writer. The cap of $600 is ~13% above that. A
 # run that reaches it stops: raise cost_cap_usd and run the same command to go on (a resume may change the cap).
+# These figures predate the summarizer's move to Vertex (2026-12-04, market_deepseek.yaml), where the tracker also
+# prices the summarizer's cached input at list ($2 per M), and the writer's prompt of 8 digests. Before launching,
+# read the tracked dollars per episode from pilots run on this very market (learning.pilots report) and resize the cap.
 # 12 runs: 1,632 training episodes, about $4.4k billed. Each run's frozen test (12 seeds) and cross-play (~10) add
 # ~260 episodes (~$0.7k billed) and are run separately once evaluation is built.
 #

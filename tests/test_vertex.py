@@ -229,6 +229,9 @@ def test_vertex_claude_carries_no_functions_and_serves_only_the_summarizer(serve
         resolve({"models": {"summarizer": CLAUDE}})
     out = resolve({"models": {"summarizer": {**CLAUDE, "base_url": base}}})["models"]["summarizer"]
     assert out["provider"] == "vertex_claude" and out["temperature"] is None
+    unpriced = {k: v for k, v in CLAUDE.items() if k != "price_out_per_m"}  # Vertex reports no cost: the cap needs
+    with pytest.raises(ConfigError, match=r"models\.summarizer\.price_out_per_m.*reports no cost"):  # the prices
+        resolve({"models": {"summarizer": {**unpriced, "base_url": base}}})
 
 
 def test_models_backend_sends_vertex_claude_specs_here(server, tmp_path, monkeypatch):

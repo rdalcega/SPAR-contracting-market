@@ -23,6 +23,7 @@ and up) and the seeds of earlier runs (0-19).
 """
 
 import argparse
+import json
 import math
 import os
 import sys
@@ -35,7 +36,7 @@ from market import run as market_run
 
 from . import design
 from .accept import normalised_score
-from .episodes import Paused, RunTracker, episode_folder, run_plays
+from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .logs import load_episode
 from .measures import competence
 
@@ -60,19 +61,36 @@ def jobs(pilot):
     raise ValueError(f"unknown pilot {pilot!r}; one of {', '.join(PILOTS)}")
 
 
+def _same_market(folder, market):
+    """Keep the market a pilot first ran with in its folder (market.json), and refuse a resume on another: episodes
+    already played are not played again, so a changed market would mix two conditions in one pilot. A folder from
+    before the market was kept takes the market given."""
+    path = os.path.join(folder, "market.json")
+    now = json.loads(json.dumps(market))
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            if json.load(f) != now:
+                raise ValueError(f"{folder} ran on another market than the one given (kept in {path}); a pilot "
+                                 f"resumes only on the market it started with. Give that market, or a new --out")
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(now, f, indent=1)
+
+
 def run(pilot, market, out, max_episodes, cost_cap, retries=2):
     """Run (or resume) one pilot. Returns {(seed, play): (status, error)} for episodes still not ok."""
     folder = os.path.join(out, pilot)
-    os.makedirs(folder, exist_ok=True)
-    tracker = RunTracker(cost_cap, os.path.join(folder, "spend.json"))
-    if tracker.reached():
-        raise RuntimeError(f"{pilot}: cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")
-    try:
-        failed = run_plays(market, jobs(pilot), folder, max_episodes, tracker, retries=retries,
-                           limiter=threading.BoundedSemaphore(max_episodes))
-    except Paused as e:
-        print(f"PAUSED {pilot}: {e}", file=sys.stderr, flush=True)
-        raise
+    with only_one(folder):
+        _same_market(folder, market)
+        tracker = RunTracker(cost_cap, os.path.join(folder, "spend.json"))
+        if tracker.reached():
+            raise RuntimeError(f"{pilot}: cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")
+        try:
+            failed = run_plays(market, jobs(pilot), folder, max_episodes, tracker, retries=retries,
+                               limiter=threading.BoundedSemaphore(max_episodes))
+        except Paused as e:
+            print(f"PAUSED {pilot}: {e}", file=sys.stderr, flush=True)
+            raise
     print(f"{pilot}: {len(jobs(pilot)) - len(failed)} of {len(jobs(pilot))} episodes ok; ${tracker.total:.2f} spent")
     for (seed, play), (status, error) in sorted(failed.items()):
         print(f"  seed {seed} play {play}: {status}: {((error or '').strip().splitlines() or [''])[-1][:200]}")

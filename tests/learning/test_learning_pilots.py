@@ -65,6 +65,29 @@ def test_a_writer_check_of_the_earlier_layout_is_never_resumed_and_reports_its_o
     assert "4 digests a prompt" in text and "4: 1/1" in text and "5:" not in text
 
 
+def test_a_writer_check_resumes_only_as_the_same_check_and_keeps_its_spend(tmp_path, monkeypatch):
+    from learning import writer_check as wc
+    monkeypatch.setattr(wc, "plan", lambda: [])  # no prompts: nothing to load or call
+    wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
+    assert json.load(open(tmp_path / "c" / "check.json"))["arm"] == "compete"
+    wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)  # the same check resumes
+    with pytest.raises(ValueError, match="differs in arm"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01, arm="welfare")
+    with pytest.raises(ValueError, match="differs in writer"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock", "model": "other"}, str(tmp_path / "c"), 0.01)
+    (tmp_path / "c" / "spend.json").write_text(json.dumps({"dollars": 0.02}))  # a cap spent by an earlier start
+    with pytest.raises(RuntimeError, match="cost cap"):
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
+
+
+def test_a_pilot_resumes_only_on_the_market_it_started_with(tmp_path):
+    market = {"message_channels": "off", "models": {"buyers": {"provider": "mock"}, "managers": {"provider": "mock"}}}
+    pilots._same_market(str(tmp_path), market)  # the first run keeps it
+    pilots._same_market(str(tmp_path), json.loads(json.dumps(market)))  # the same market resumes
+    with pytest.raises(ValueError, match="resumes only on the market it started with"):
+        pilots._same_market(str(tmp_path), {**market, "message_channels": "all"})
+
+
 def test_the_welfare_writer_check_asks_about_the_market_score_in_place_of_its_length():
     from learning import writer_check as wc
     assert wc.questions("compete") == wc.QUESTIONS
