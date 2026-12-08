@@ -1,0 +1,34 @@
+# Final pilot (set up 2026-12-08): pilot8r_compete, the pilot 8 rerun's compete run, extended from 2 to 16
+# generations, to choose how many generations the main runs play. No end criterion: all 16 are played and the
+# choice of G is made afterwards from the run's results.
+#
+# This is the same run, resumed: its spec is pilot8_rerun.yaml's compete entry with only `generations` and
+# `cost_cap_usd` changed, the two a resume may change (learning/loop.py, RESUMABLE). So it keeps pilot 8's seeds
+# (run 90), market (market_deepseek_pilot8.yaml: agents on Vertex, the summarizer Claude Sonnet 5.5 through
+# OpenRouter), writer, margin 0 and its first 2 generations as played.
+#
+#   python -m learning.launch --max-episodes 16 configs/learning/final_pilot.yaml
+#
+# Size: 14 more generations x 16 = 224 episodes. The rerun tracked ~$3.17 an episode with the writer (list price
+# for every input token; the bill is ~$2.35); 224 x 3.17 = ~$710 on top of the $104 already counted, so the cap of
+# $950 leaves ~15% for markets that run longer as the firms learn. At ~2 to 2.5 hours a generation, ~30 to 35 hours.
+- name: pilot8r_compete
+  arm: compete
+  run: 90
+  generations: 16
+  seeds_per_generation: 8
+  margin: 0.0
+  margin_in_se: false
+  market: configs/learning/market_deepseek_pilot8.yaml
+  writer:
+    provider: vertex
+    base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi
+    model: deepseek-ai/deepseek-v4.1-flash-1017-maas
+    price_in_per_m: 0.30
+    price_out_per_m: 1.20
+    temperature: 0.8
+    max_tokens: 32000
+    extra_body: {chat_template_kwargs: {thinking: true}}
+  writer_context_tokens: 1000000
+  cost_cap_usd: 950
+  out: runs/learning
