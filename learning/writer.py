@@ -19,7 +19,7 @@ The prompt holds, in order:
 
 The reply must hold the full revised instructions between <instructions> tags and a short rationale between
 <rationale> tags. Agent IDs are removed from the instructions; instructions over the cap, empty ones, or a reply
-without the tags count as unusable. One retry is made; if that also fails, the firm keeps its current version (the
+without the tags count as unusable. Up to `retries` retries are made (the loop's writer_retries, 2 by default); if they all fail, the firm keeps its current version (the
 loop records and reports it). Each attempt keeps the reply's text and, from a real model, its reasoning, for audit
 only: no prompt ever includes the reasoning, and a retry shows the writer only its earlier reply's text.
 

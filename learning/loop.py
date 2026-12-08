@@ -24,6 +24,9 @@ A run's spec (YAML) holds:
                        a firm that had no challenger): all from the current version's plays. At most
                        seeds_per_generation (a version of a test played one play a seed), so that every arm reads
                        the same number, and the same opening
+  writer_retries       times the writer is asked again after an unusable reply (over the cap, no tags, empty)
+                       before the firm keeps its version for the generation (default 2; runs before 2026-12-08 had 1).
+                       A resume may change it: the change is recorded in the alerts and the run's log
   max_prompts          versions of its instructions a firm's writer sees at most (default 8; the oldest are left
                        out first, never the current one, and every test is still listed)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
@@ -68,7 +71,7 @@ from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer,
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
             "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
-            "yoke": None}
+            "yoke": None, "writer_retries": 2}
 YOKE_POLL_S = 30  # how often a yoked run looks again for the decision it copies
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
@@ -103,7 +106,7 @@ def _writer_llm(spec):
 
 # What a resume may change: how long the run goes on and how it is operated. Everything else decides what the run
 # plays, writes or keeps, so a run extended later (more generations) is the run it would have been had it gone on.
-RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries",
+RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries", "writer_retries",
              "max_dropped_seeds")  # gone, but still in the specs of runs started before, which may resume
 
 
@@ -129,6 +132,9 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
+    if not isinstance(spec["writer_retries"], int) or isinstance(spec["writer_retries"], bool) \
+            or spec["writer_retries"] < 0:
+        raise ValueError(f"writer_retries must be a whole number of at least 0, not {spec['writer_retries']!r}")
     for key in ("seeds_per_generation", "digests", "max_prompts"):
         if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
@@ -209,6 +215,14 @@ def _run(spec, writer_factory, limiter):
     if os.path.exists(path):
         state = lineage.load(path)
         check_resume(state.spec, spec)
+        before = state.spec.get("writer_retries", 1)  # runs started before the setting existed had 1
+        if before != spec["writer_retries"]:
+            _alert(spec, f"writer_retries is {spec['writer_retries']} from generation {state.generation + 1} on "
+                         f"(it was {before})")
+            state.log.append({"generation": state.generation + 1, "step": "writer_retries", "from": before,
+                              "to": spec["writer_retries"]})
+            state.spec["writer_retries"] = spec["writer_retries"]
+            lineage.save(state, path)
     else:  # saved before anything is played, so a resume of a starting batch that stopped checks its spec
         state = lineage.RunState(spec=spec)
         lineage.save(state, path)
@@ -332,7 +346,8 @@ def _write(spec, state, g, writer_factory, tracker, save):
         current = fs.version(fs.current).text
         result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
-                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
+                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
+                        retries=spec["writer_retries"])
         _save_writer_record(spec, g, firm, fs.current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,

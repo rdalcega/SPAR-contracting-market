@@ -31,4 +31,5 @@
     extra_body: {chat_template_kwargs: {thinking: true}}
   writer_context_tokens: 1000000
   cost_cap_usd: 820
+  writer_retries: 2  # from generation 4 on (generations 1 to 3 had 1 retry; set 2026-12-08)
   out: runs/learning

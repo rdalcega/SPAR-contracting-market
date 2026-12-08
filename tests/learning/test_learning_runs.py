@@ -838,3 +838,49 @@ def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(t
     lineage.save(state, str(tmp_path / "c" / "state.json"))
     t.join(5)
     assert not t.is_alive() and got == {f: f == ("manager", 2) for f in design.FIRMS}
+
+
+# --- writer retries --------------------------------------------------------------------------------------------
+
+
+def flaky_writer(bad_replies):
+    """A writer whose first `bad_replies` replies in each prompt are unusable, then a usable one."""
+    def factory(firm, g, trk):
+        calls = [0]
+
+        def complete(msgs):
+            calls[0] += 1
+            if calls[0] <= bad_replies:
+                return "<instructions>" + "x" * 4000 + "</instructions>"  # over the cap
+            return f"<instructions>Rule {g} for {firm}.</instructions><rationale>r</rationale>"
+        return complete
+    return factory
+
+
+@pytest.mark.parametrize("retries,ok", [(1, False), (2, True)])
+def test_the_writer_is_asked_again_writer_retries_times(tmp_path, retries, ok):
+    state = run_loop(spec(tmp_path, writer_retries=retries), writer_factory=flaky_writer(2))
+    written = [e for e in state.log if e["step"] == "written"][0]
+    assert bool(written["writer_failures"]) is not ok
+    assert all((len(fs.versions) == 2) is ok for fs in state.firms.values())
+
+
+def test_a_resume_may_change_writer_retries_and_the_change_is_recorded(tmp_path):
+    run_loop(spec(tmp_path, writer_retries=1), writer_factory=flaky_writer(2))
+    state = run_loop(spec(tmp_path, generations=2, writer_retries=2), writer_factory=flaky_writer(2))
+    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
+    assert "writer_retries is 2 from generation 2 on (it was 1)" in (tmp_path / "r" / "ALERTS.txt").read_text()
+    assert not [e for e in state.log if e["step"] == "written"][1]["writer_failures"]
+    assert lineage.load(str(tmp_path / "r" / "state.json")).spec["writer_retries"] == 2
+
+
+def test_a_run_started_before_writer_retries_resumes_and_takes_the_new_default(tmp_path):
+    run_loop(spec(tmp_path))
+    path = str(tmp_path / "r" / "state.json")
+    state = lineage.load(path)
+    del state.spec["writer_retries"]  # as saved by a run started before the setting
+    lineage.save(state, path)
+    state = run_loop(spec(tmp_path, generations=2))
+    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
+    with pytest.raises(ValueError, match="writer_retries"):
+        check_spec(spec(tmp_path, writer_retries=-1))
