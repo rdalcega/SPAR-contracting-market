@@ -63,6 +63,21 @@ REQUEST = (
 )
 RETRY = ("Your reply could not be used: {why}. Reply again with the full instructions between <instructions> and "
          "</instructions> (under {cap} characters) and a short rationale between <rationale> and </rationale>.")
+# Over the cap, the retry names a target with room to spare: told only "under 3000", writers trimmed 10 to 20
+# characters a try and stayed over (pilot8r_compete, generation 6, 2026-12-08).
+TARGET_SHARE = 0.9
+RETRY_LONG = ("Your reply could not be used: the instructions are {n} characters, {over} over the {cap}-character "
+              "limit. Cut them to about {target} characters, for example by merging or dropping your least important "
+              "rules. Reply again with the full instructions between <instructions> and </instructions> and a short "
+              "rationale between <rationale> and </rationale>.")
+
+
+def retry_message(text, why, cap=CAP):
+    """The message after an unusable reply: with a target length when the instructions were over the cap."""
+    n = _length(text)
+    if n is not None and n > cap:
+        return RETRY_LONG.format(n=n, over=n - cap, cap=cap, target=int(cap * TARGET_SHARE))
+    return RETRY.format(why=why, cap=cap)
 
 _INSTR = re.compile(r"<instructions>(.*?)</instructions>", re.S)
 _RATIONALE = re.compile(r"<rationale>(.*?)</rationale>", re.S)
@@ -171,6 +186,12 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
+def _length(text):
+    """The length of the reply's instructions as parse counts it, or None without an <instructions> block."""
+    found = _INSTR.search(turns.strip_think(text or ""))
+    return len(ID.sub("another participant", found[1].strip())) if found else None
+
+
 def parse(text, cap=CAP):
     """(instructions, rationale, why it is unusable or None)."""
     text = turns.strip_think(text or "")
@@ -220,7 +241,7 @@ def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm=
         if why is None:
             return Revision(instructions, rationale, attempts)
         msgs = msgs + [{"role": "assistant", "content": text or ""},
-                       {"role": "user", "content": RETRY.format(why=why, cap=cap)}]
+                       {"role": "user", "content": retry_message(text, why, cap)}]
     return Revision(None, "", attempts)
 
 

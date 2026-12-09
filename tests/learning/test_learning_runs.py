@@ -884,3 +884,20 @@ def test_a_run_started_before_writer_retries_resumes_and_takes_the_new_default(t
     assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
     with pytest.raises(ValueError, match="writer_retries"):
         check_spec(spec(tmp_path, writer_retries=-1))
+
+
+def test_a_retry_after_instructions_over_the_cap_names_a_target_with_room_to_spare():
+    sent = []
+
+    def complete(msgs):
+        sent.append(msgs)
+        return "<instructions>" + "x" * 3056 + "</instructions>" if len(sent) == 1 else \
+            "<instructions>short</instructions><rationale>r</rationale>"
+    versions = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": None, "kept": None, "mean": None,
+                 "se": None, "seeds": 0}]
+    result = revise(complete, "rules", versions, 0, [(0, "digest")], role="buyer")
+    assert result.ok and result.instructions == "short"
+    retry = sent[1][-1]["content"]
+    assert "3056 characters, 56 over the 3000-character limit" in retry and "about 2700 characters" in retry
+    assert writer.retry_message("no tags", "no <instructions> block") == writer.RETRY.format(
+        why="no <instructions> block", cap=writer.CAP)
