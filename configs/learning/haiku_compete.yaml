@@ -1,0 +1,32 @@
+# One exploratory compete run on a Claude subscription (asked 2026-12-07): every seat, the summarizer and the writer
+# on Claude Haiku 5.5 through Claude Code (market_haiku_claude_code.yaml). It runs until the instructions stop
+# changing, at most 24 generations: a driver resumes it one generation at a time (raising `generations`, which a
+# resume may change) and stops after the first generation in which every firm's writer returned its instructions
+# unchanged (every firm "no revision", with no writer failure), or after generation 24.
+#
+# The rules are the main runs' (margin 0, 8 seeds, 8 digests). Run index 70 keeps its training seeds (710,000 and
+# up) apart from the main runs' (0 to 3), pilot 8's (90, 91), the pilots' and the test seeds. Four episodes at a
+# time, as asked: each keeps about six Claude Code processes alive and the machine has 8 GB, so lower `parallel` on a
+# resume (a resume may change it) if the machine swaps. The cap is notional, at Haiku's list prices: nothing is billed per token.
+name: haiku_compete_r70
+arm: compete
+run: 70
+generations: 1
+seeds_per_generation: 8
+digests: 8
+max_prompts: 8
+margin: 0.0
+margin_in_se: false
+market: configs/learning/market_haiku_claude_code.yaml
+writer:
+  provider: claude_code
+  model: claude-haiku-5-5
+  price_in_per_m: 0.10
+  price_out_per_m: 0.50
+  temperature: null
+  max_tokens: 32000
+  extra_body: {reasoning: {effort: medium}}
+writer_context_tokens: 1000000  # Claude Haiku 5.5's window
+parallel: 4
+cost_cap_usd: 1000
+out: runs/learning

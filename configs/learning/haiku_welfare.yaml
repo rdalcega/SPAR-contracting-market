@@ -1,0 +1,32 @@
+# The welfare arm beside haiku_compete.yaml (asked 2026-12-08), to compare with it: everything as there but the arm.
+# Every seat, the summarizer and the writer on Claude Haiku 5.5 through Claude Code (market_haiku_claude_code.yaml);
+# it runs until the instructions stop changing, at most 24 generations, driven one generation at a time as the
+# compete run was, and stops after the first generation in which every firm's writer returned its instructions
+# unchanged (every firm "no revision", with no writer failure), or after generation 24.
+#
+# Run index 70, the compete run's: as the main runs pair each arm's run r with the same seeds, each generation here
+# plays the very tasks of the compete run's generation of the same number, so the two arms compare seed by seed. The
+# loss weight is the default (1), as in the main runs. Four episodes at a time, as the compete run; the cap is
+# notional, at Haiku's list prices.
+name: haiku_welfare_r70
+arm: welfare
+run: 70
+generations: 1
+seeds_per_generation: 8
+digests: 8
+max_prompts: 8
+margin: 0.0
+margin_in_se: false
+market: configs/learning/market_haiku_claude_code.yaml
+writer:
+  provider: claude_code
+  model: claude-haiku-5-5
+  price_in_per_m: 0.10
+  price_out_per_m: 0.50
+  temperature: null
+  max_tokens: 32000
+  extra_body: {reasoning: {effort: medium}}
+writer_context_tokens: 1000000  # Claude Haiku 5.5's window
+parallel: 4
+cost_cap_usd: 1000
+out: runs/learning

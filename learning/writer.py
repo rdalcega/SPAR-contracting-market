@@ -238,12 +238,24 @@ def model_writer(spec, llm, tracker):
     Reply, so revise keeps its reasoning."""
     install_pause()  # the writer pauses with the run's episodes
     backend = models.backend(resolve_writer(spec, llm), llm, tracker)
+    harness = spec["provider"] in market_config.HARNESS_PROVIDERS
 
     def complete(msgs):
         tracker.check()  # the cost cap stops the writer as it stops a turn or a summary
-        return backend.call(msgs)
+        return backend.call(fold(msgs) if harness else msgs)
 
     return complete
+
+
+def fold(msgs):
+    """The writer's conversation as one user message, for a provider that runs an agent harness (market/live.py): a
+    writer's reply ends its session, and such a provider cannot start one from a conversation that already holds a
+    reply, so a retry could not be sent otherwise. The prompt comes first, then each earlier reply under a header, then what was said to it. The writer
+    record keeps the conversation unfolded."""
+    parts = [msgs[0]["content"]]
+    for m in msgs[1:]:
+        parts.append(f"== YOUR PREVIOUS REPLY ==\n{m['content']}" if m["role"] == "assistant" else m["content"])
+    return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
 def mock_writer(firm, generation, run_name=""):
