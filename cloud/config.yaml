@@ -1,0 +1,29 @@
+# The experiment VM and how it is run (cloud/README.md). Read by cloud/ctl.py on an operator's computer and by
+# cloud/supervisor.py on the VM.
+project: silicoase-researchers-agora
+region: us-central1
+zone: us-central1-a
+bucket: silicoase-researchers-agora-spar-runs  # records, status.json and code bundles; created by `ctl setup`
+service_account: spar-runner  # the VM's identity: Vertex calls and the bucket
+vm:
+  name: spar-runner
+  machine_type: n2-standard-16  # 16 vCPU, 64 GB (the plan: about 3-6 cores used on average; headroom for programs)
+  disk_gb: 200
+  image_family: ubuntu-2404-lts-amd64  # its kernel has Landlock ABI 4; the Linux sandbox needs 3 or later
+  image_project: ubuntu-os-cloud
+  stop_when_done: true  # power off once every run is done (not when one waits for a person)
+# Who may operate (`ctl setup` grants what every ctl command needs: records, code upload, SSH with sudo through IAP,
+# VM stop/start/resize) and run the monitor. Adding Marin is one more line here, then `ctl setup` again.
+operators:
+  - user:rodrigo@silicoase.com
+supervisor:
+  home: /srv/spar  # repo/ (code, and the runs' output), state/ (supervisor's files and logs)
+  tick_s: 15
+  status_every_s: 60  # status.json, written and copied to the bucket
+  sync_every_min: 10  # records to the bucket; also whenever a run finishes a generation
+  resume_after_min: [15, 30, 60]  # after an outage pause; then every hour
+  resume_every_min: 60
+  stagger_min: 3  # resumes of different runs at least this far apart
+  parallel_floor: 2  # a 429 pause halves a run's episodes at once, not below this
+  ramp_after_min: 60  # raise them again (doubling) after this long without a 429 pause, and at most this often
+  stop_grace_s: 300  # how long a run may take to pause after SIGTERM before it is killed

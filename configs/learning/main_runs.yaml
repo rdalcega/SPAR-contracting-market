@@ -5,10 +5,15 @@
 #
 #   python -m learning.launch --max-episodes N configs/learning/main_runs.yaml
 #
+# On the Google Cloud VM (cloud/README.md), every run at once, one process each, throttling handled by the supervisor:
+#
+#   uv run python -m cloud.ctl start configs/learning/main_runs.yaml
+#
 # Per run: a starting batch of 8 episodes + 8 generations x 16 = 136 training episodes, about $370 billed at $2.70.
 # The cap counts in the tracker's dollars, which price every input token at list ($0.30 per M): it knows nothing of
 # the cache, so it counts about $3.88 an episode, ~$530 a run with the writer. The cap of $600 is ~13% above that. A
-# run that reaches it stops: raise cost_cap_usd and run the same command to go on (a resume may change the cap).
+# run that reaches it stops: raise cost_cap_usd and run the same command to go on (a resume may change the cap). On
+# the VM: raise it here, commit, `ctl deploy`, `ctl start` this file, then `ctl resume RUN` for each capped run.
 # These figures predate the summarizer's move to Vertex (2026-12-04, market_deepseek.yaml), where the tracker also
 # prices the summarizer's cached input at list ($2 per M), and the writer's prompt of 8 digests. Before launching,
 # read the tracked dollars per episode from pilots run on this very market (learning.pilots report) and resize the cap.
@@ -38,6 +43,8 @@
 #
 # N (--max-episodes) is how many episodes play at once across all runs: start at 96 and raise it (stop, then run
 # the same command with the new N) if Vertex shows no throttling; 12 runs x 16 = 192 is everything at once.
+# On the VM there is no N across runs: each run starts at 16 (2 x seeds) and the supervisor halves it on 429 pauses.
+# To start lower, `ctl set-parallel all 8` (96 in all, pinned); `ctl set-parallel all auto` hands it back.
 - &run
   name: main_compete_r0
   arm: compete

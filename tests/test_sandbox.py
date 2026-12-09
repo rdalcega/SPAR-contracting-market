@@ -1,5 +1,6 @@
 """market/sandbox.py against spec/turns.md, "6. Running a program", on this host's real sandbox."""
 
+import json
 import os
 import socket
 import sys
@@ -240,6 +241,11 @@ def test_nothing_is_left_behind(tmp_path, monkeypatch):
             os.kill(int(pid), 0)
 
 
+MACOS = pytest.mark.skipif(sandbox._LINUX, reason="sandbox-exec")
+LINUX = pytest.mark.skipif(not sandbox._LINUX, reason="the Linux runner")
+
+
+@MACOS
 def test_a_program_that_cannot_be_isolated_is_not_run(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     marker = tmp_path / "ran"
@@ -260,10 +266,94 @@ def test_a_program_that_cannot_be_isolated_is_not_run(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+@MACOS
 def test_host_check_refuses_a_host_that_does_not_isolate(monkeypatch):
     exe, _ = sandbox._interpreter()
     monkeypatch.setattr(sandbox, "_interpreter", lambda: (exe, "(version 1)\n(allow default)\n"))
     assert host_check() =="programs cannot be run isolated on this host: a program can read the home directory"
+
+
+@LINUX
+def test_a_program_the_linux_runner_cannot_isolate_is_not_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    marker = tmp_path / "ran"
+    code = f"open({str(marker)!r}, 'w')"
+    exe, policy = sandbox._interpreter()
+    for broken in ("not a policy", json.dumps({**json.loads(policy), "files": ["/no/such/library.so"]}),
+                   json.dumps({**json.loads(policy), "seccomp": [[0x06, 0, 0, 0x7FFF0000]] * 5000})):
+        monkeypatch.setattr(sandbox, "_interpreter", lambda broken=broken: (exe, broken))
+        with pytest.raises(RuntimeError, match="could not be run isolated"):
+            run(code)
+    assert host_check().startswith("programs cannot be run isolated on this host: ")
+    monkeypatch.setattr(sandbox, "_interpreter", lambda: ("/usr/bin/false", policy))
+    with pytest.raises(RuntimeError, match="could not be run isolated"):
+        run(code)
+    monkeypatch.setattr(sandbox, "_interpreter", lambda: (str(tmp_path / "missing"), policy))
+    with pytest.raises(OSError):
+        run(code)
+    assert not marker.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@LINUX
+def test_host_check_refuses_a_linux_host_that_does_not_isolate(monkeypatch):
+    exe, policy = sandbox._interpreter()
+    monkeypatch.setattr(sandbox, "_interpreter", lambda: (exe, json.dumps({**json.loads(policy), "dirs": ["/"]})))
+    assert host_check() == "programs cannot be run isolated on this host: a program can read the home directory"
+
+
+@LINUX
+def test_a_host_whose_site_packages_holds_a_package_is_refused(tmp_path, monkeypatch):
+    stdlib = tmp_path / "lib"
+    (stdlib / "site-packages" / "pip").mkdir(parents=True)
+    monkeypatch.setattr(sandbox.sysconfig, "get_path", lambda name: str(stdlib))
+    sandbox._linux_policy.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="holds pip"):
+            sandbox._interpreter()
+    finally:
+        monkeypatch.undo()
+        sandbox._linux_policy.cache_clear()
+
+
+@LINUX
+@pytest.mark.parametrize("code", [
+    "import os, fcntl\nr, w = os.pipe()\nfcntl.fcntl(r, fcntl.F_SETOWN, os.getppid())",  # SIGIO to the market
+    "import os\nos.memfd_create('x')",  # memory the memory limit would not see
+    "import socket\nsocket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)",  # could send to any unix socket
+    "import os, sys\nos.getxattr(sys.executable, 'user.x')",
+    "import ctypes\nlibc = ctypes.CDLL(None, use_errno=True)\n"
+    "if libc.inotify_init() == -1:\n    raise PermissionError(ctypes.get_errno(), 'inotify refused')",
+])
+def test_what_landlock_does_not_cover_is_refused_on_linux(code):
+    fails(code, "PermissionError")
+
+
+@LINUX
+def test_a_stream_socket_pair_works_and_open_files_are_capped_on_linux():
+    assert "b'x'" in out("import socket\na, b = socket.socketpair()\na.send(b'x')\nprint(b.recv(1))")
+    assert "(32, 32)" in out("import resource\nprint(resource.getrlimit(resource.RLIMIT_NOFILE))")
+
+
+@pytest.mark.parametrize("code", [
+    f"import os; os.chmod({str(REPO / 'pyproject.toml')!r}, 0o777)",
+    f"import os; os.chmod({str(REPO)!r}, 0)",
+    f"import os; os.utime({str(REPO / 'pyproject.toml')!r}, (0, 0))",
+    f"import os; os.chown({str(REPO / 'pyproject.toml')!r}, os.getuid(), -1)",
+    "import os, sys; os.chmod(sys.executable, 0o777)",
+])
+def test_changing_a_files_metadata_fails(code):
+    before = os.stat(REPO / "pyproject.toml")
+    fails(code, "PermissionError")
+    after = os.stat(REPO / "pyproject.toml")
+    assert (after.st_mode, after.st_mtime) == (before.st_mode, before.st_mtime)
+
+
+def test_the_cpu_limit_cannot_be_raised_by_the_program():
+    """A program that could lift its own CPU limit would run to its wall time: on macOS the hard limit forbids it,
+    on Linux the seccomp filter (CPython reports both as ValueError)."""
+    code = "import resource\nresource.setrlimit(resource.RLIMIT_CPU, (resource.RLIM_INFINITY,) * 2)\nwhile True: pass"
+    fails(code, "ValueError")
 
 
 # 6.2 Programs refused without running

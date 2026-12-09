@@ -54,7 +54,7 @@ from market import run as market_run
 from . import design, lineage
 from .accept import decide
 from .digest import DigestConfig, build_digest
-from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
+from .episodes import CostCapReached, Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
@@ -183,7 +183,7 @@ def _run(spec, writer_factory, limiter):
         lineage.save(state, path)
     tracker = RunTracker(spec["cost_cap_usd"], os.path.join(root, "spend.json"))
     if tracker.reached():
-        raise RuntimeError(f"cost cap ${spec['cost_cap_usd']} already reached (spent ${tracker.total:.2f})")
+        raise CostCapReached(f"cost cap ${spec['cost_cap_usd']} already reached (spent ${tracker.total:.2f})")
     n = spec["seeds_per_generation"]
 
     def play(jobs, out):

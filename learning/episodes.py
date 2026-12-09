@@ -25,6 +25,9 @@ stops the run (`NeedsPerson`).
 
 Episodes still not ok are returned to the caller, which pauses the run (learning/loop.py). A `limiter` (a
 semaphore shared by every run in one process, learning/launch.py) caps the episodes running at once across runs.
+
+An operator can pause every run of the process the same way (`pause_all`, for a supervisor stopping a run on purpose:
+cloud/run.py): each episode stops at its last completed day and the run raises `Paused`.
 """
 
 import contextlib
@@ -33,6 +36,7 @@ import json
 import os
 import re
 import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from market import config, models, run, sandbox
@@ -77,7 +81,23 @@ class Paused(models.CostCapReached):
 
 
 _PAUSE_CAUSE = {"outage": "a provider outage outlasted the model layer's retries",
-                "needs_person": "a provider failure needs a person (a login, a permission or a model gone)"}
+                "needs_person": "a provider failure needs a person (a login, a permission or a model gone)",
+                "operator": "an operator paused the run"}
+_LIVE = weakref.WeakSet()  # every RunTracker of this process, for pause_all
+_OPERATOR_PAUSE = []  # pause_all's reason, for trackers made after it (a pause asked for while the run starts)
+
+
+def pause_kind(error):
+    """Which cause (a key of _PAUSE_CAUSE) a Paused error's text names, or None."""
+    return next((kind for kind, cause in _PAUSE_CAUSE.items() if f"paused: {cause}" in str(error)), None)
+
+
+def pause_all(reason):
+    """Pause every run of this process as a provider failure would (RunTracker.pause), for an operator: each
+    episode stops at its last completed day, its run raises Paused, and the same command resumes it."""
+    _OPERATOR_PAUSE.append(reason)
+    for tracker in list(_LIVE):
+        tracker.pause("operator", reason)
 
 
 SET_ASIDE = "_set_aside"
@@ -248,6 +268,9 @@ class RunTracker(models.CostTracker):
         self._save_lock = threading.Lock()
         self.paused = None  # why the run paused (the first cause), or None
         self._pausing = threading.Event()
+        _LIVE.add(self)
+        if _OPERATOR_PAUSE:
+            self.pause("operator", _OPERATOR_PAUSE[0])
 
     def pause(self, kind, error):
         with self._lock:

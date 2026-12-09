@@ -1433,3 +1433,28 @@ GPT review of the design. Q30 is of the same family.
   OpenRouter (pilots 4 to 8). It is nonetheless the summarizer for now, as in
   `configs/learning/market_deepseek.yaml`, on the assumption that Sonnet called this way summarizes as well as
   through OpenRouter. The spec's default spec (`config.md` 3.4.1, OpenRouter) stays the code's default.
+
+### Q121. The Linux sandbox lets a program see that a path exists (stat), which the macOS one does not
+- Where: `turns.md`, 6.1 ("It must reach nothing but the computation itself"), and its closing example ("On Linux a
+  container or namespace sandbox with a seccomp filter can give the same isolation")
+- Quote: "no access to the market, the run's files, logs, configuration, the repository or the home directory. It may
+  read what the interpreter itself needs [...]"
+- Case: the experiment VM is Linux (`cloud/`), and `market/sandbox.py` isolates programs there with Landlock and a
+  seccomp filter, applied by the interpreter itself. Landlock refuses opening, listing, writing, creating and removing
+  anything outside the standard library, its shared libraries, the random devices and `/dev/null`, with the same
+  `PermissionError` as macOS, and the filter refuses mode, owner, time and extended-attribute changes. Landlock does
+  not cover `stat`, `access` or `readlink`, and the filter cannot refuse them by path (Python's imports need them).
+  So on Linux `os.path.exists('/srv/spar/repo/runs/learning/main_compete_r0/state.json')` is `True` and `os.stat`
+  gives its size and times, where on macOS `exists` is `False` and `os.stat` raises `PermissionError`. No file's
+  content can be read. A few standard-library calls that check for a file and then open it differ in turn:
+  `mimetypes.guess_type('a.json')` raises `PermissionError` on Linux (it finds `/etc/mime.types` and cannot read it)
+  where macOS answers `('application/json', None)`; `zoneinfo.ZoneInfo('Europe/Paris')` raises `PermissionError`
+  where macOS raises `ZoneInfoNotFoundError`. Watching folders (inotify) and reading extended attributes, which would
+  show more than metadata, are refused by the filter.
+- Reading taken: accepted for now as host information of the kind 6.1 lets vary ("what a program can learn about the
+  host [...] need not be reproduced"): an agent never sees the host's paths, and the metadata carries nothing about
+  the episode it plays. The full fix is a mount namespace in which only the allowed files exist (bubblewrap or an
+  unprivileged user namespace), which makes those paths `FileNotFoundError` instead of `PermissionError`, unlike
+  macOS; it needs a host that allows unprivileged user namespaces.
+- Decided (2026-12-09, by the user): accepted. The Linux sandbox is the same market as it is, without a mount
+  namespace; it is run on Linux (the sandbox tests on the VM) before any paid run.

@@ -1,0 +1,20 @@
+# Stage 1 of the cloud launch (cloud/README.md): the whole path on the VM for free. Two runs of different arms, six
+# generations each (long enough to try a pause and a resume), every seat and the writer on the market's mock provider
+# (no model is called, nothing is billed). When both are done the VM powers off: `ctl vm-start` brings it back.
+#
+#   uv run python -m cloud.ctl start configs/learning/smoke_mock.yaml
+- &run
+  name: smoke_compete
+  arm: compete
+  run: 0
+  generations: 6
+  seeds_per_generation: 2
+  writer: mock
+  market:
+    message_channels: all
+    models:
+      buyers: {provider: mock}
+      managers: {provider: mock}
+  cost_cap_usd: 1
+  out: runs/smoke
+- {<<: *run, name: smoke_sham, arm: sham, sham_p: 0.5}
