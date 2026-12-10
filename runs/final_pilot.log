@@ -1,0 +1,43 @@
+pilot8r_compete: generation 3 written
+pilot8r_compete: generation 3 played
+pilot8r_compete: generation 3 decided ($158.62 so far): buyer_0 kept, buyer_1 not kept, manager_0 kept, manager_1 kept, manager_2 kept
+ALERT 2026-12-08 18:54:44 pilot8r_compete: writer_retries is 2 from generation 4 on (it was 1)
+pilot8r_compete: generation 4 written
+pilot8r_compete: generation 4 played
+pilot8r_compete: generation 4 decided ($214.84 so far): buyer_0 not kept, buyer_1 not kept, manager_0 not kept, manager_1 kept, manager_2 kept
+pilot8r_compete: generation 5 written
+pilot8r_compete: generation 5 played
+pilot8r_compete: generation 5 decided ($257.82 so far): buyer_0 kept, buyer_1 not kept, manager_0 not kept, manager_1 kept, manager_2 kept
+ALERT 2026-12-08 21:57:04 pilot8r_compete: generation 6: no usable revision from the writer for manager_1 (the instructions are 3035 characters, over 3000)
+pilot8r_compete: generation 6 written
+pilot8r_compete: generation 6 played
+pilot8r_compete: generation 6 decided ($308.36 so far): buyer_0 not kept, buyer_1 not kept, manager_0 kept, manager_1 not kept, manager_2 not kept
+pilot8r_compete: generation 7 written
+pilot8r_compete: generation 7 played
+pilot8r_compete: generation 7 decided ($358.45 so far): buyer_0 kept, buyer_1 kept, manager_0 kept, manager_1 not kept, manager_2 not kept
+pilot8r_compete: generation 8 written
+ALERT 2026-12-09 01:10:42 pilot8r_compete: PAUSED. paused: a provider outage outlasted the model layer's retries: giving up on 'deepseek-ai/deepseek-v4.1-flash-1017-maas' after 6 attempts: gcloud gave no token: to select an already authenticated account to use.. Paused episodes: s910802_p0, s910802_p1, s910804_p0, s910805_p0, s910805_p1, s910806_p0, s910806_p1, s910807_p0, s910807_p1, each at its last completed day. Fix the cause or wait for the provider, then run the same command again to resume.
+pilot8r_compete: stopped: Paused: paused: a provider outage outlasted the model layer's retries: giving up on 'deepseek-ai/deepseek-v4.1-flash-1017-maas' after 6 attempts: gcloud gave no token: to select an already authenticated account to use.. Paused episodes: s910802_p0, s910802_p1, s910804_p0, s910805_p0, s910805_p1, s910806_p0, s910806_p1, s910807_p0, s910807_p1, each at its last completed day. Fix the cause or wait for the provider, then run the same command again to resume.
+pilot8r_compete: generation 8 played
+pilot8r_compete: generation 8 decided ($411.71 so far): buyer_0 not kept, buyer_1 not kept, manager_0 kept, manager_1 not kept, manager_2 kept
+ALERT 2026-12-09 08:49:49 pilot8r_compete: generation 9: no usable revision from the writer for manager_0 (the instructions are 3019 characters, over 3000)
+pilot8r_compete: generation 9 written
+pilot8r_compete: generation 9 played
+pilot8r_compete: generation 9 decided ($474.74 so far): buyer_0 kept, buyer_1 kept, manager_0 not kept, manager_1 not kept, manager_2 kept
+ALERT 2026-12-09 11:10:01 pilot8r_compete: generation 10: no usable revision from the writer for manager_2 (the instructions are 3080 characters, over 3000)
+pilot8r_compete: generation 10 written
+pilot8r_compete: generation 10 played
+pilot8r_compete: generation 10 decided ($521.45 so far): buyer_0 not kept, buyer_1 not kept, manager_0 kept, manager_1 not kept, manager_2 not kept
+pilot8r_compete: generation 11 written
+pilot8r_compete: generation 11 played
+pilot8r_compete: generation 11 decided ($571.12 so far): buyer_0 not kept, buyer_1 kept, manager_0 not kept, manager_1 not kept, manager_2 kept
+pilot8r_compete: generation 12 written
+pilot8r_compete: generation 12 played
+pilot8r_compete: generation 12 decided ($619.31 so far): buyer_0 not kept, buyer_1 kept, manager_0 kept, manager_1 not kept, manager_2 kept
+pilot8r_compete: generation 13 written
+pilot8r_compete: generation 13 played
+pilot8r_compete: generation 13 decided ($663.50 so far): buyer_0 kept, buyer_1 not kept, manager_0 not kept, manager_1 kept, manager_2 not kept
+pilot8r_compete: generation 14 written
+pilot8r_compete: generation 14 played
+pilot8r_compete: generation 14 decided ($718.44 so far): buyer_0 not kept, buyer_1 not kept, manager_0 kept, manager_1 kept, manager_2 not kept
+pilot8r_compete: done
