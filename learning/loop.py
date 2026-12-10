@@ -58,11 +58,15 @@ from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer, revise, rules_text
+from .writer import (CAP, MAX_PROMPTS, WRITER_PROMPT, diff_text, mock_writer, model_writer, resolve_writer, revise,
+                     rules_text)
 
+# writer_prompt: the writer prompt's layout (writer.WRITER_PROMPT), kept in every run's spec so that a run started
+# under an earlier layout is refused on resume (check_resume). Not a switch: no other value runs.
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
             "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
-            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
+            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
+            "writer_prompt": WRITER_PROMPT}
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
 
@@ -108,7 +112,10 @@ def check_resume(started, spec):
     if changed:
         before = ("; this run was started before the writer's prompt showed every version, the tests and digests of "
                   "both versions (2026-12-07), and it does not resume under it: resume it with the code it started "
-                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started else ""
+                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started else \
+                 ("; this run was started before the writer's prompt showed other versions as diffs and repeated the "
+                  "current instructions before the request (2026-12-10), and it does not resume under it: resume it "
+                  "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else ""
         raise ValueError(f"the spec differs from the one this run started with in {', '.join(changed)}; a resume "
                          f"may change only {', '.join(RESUMABLE)}{before}")
 
@@ -122,6 +129,9 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
+    if spec["writer_prompt"] != WRITER_PROMPT:
+        raise ValueError(f"writer_prompt must be {WRITER_PROMPT!r}, the layout this code writes, not "
+                         f"{spec['writer_prompt']!r}")
     for key in ("seeds_per_generation", "digests", "max_prompts"):
         if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
@@ -302,7 +312,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
         result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
-        _save_writer_record(spec, g, firm, fs.current, plan, result)
+        _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -331,14 +341,17 @@ def _digest_folders(pool, k, rng):
     return sorted((first + rest)[:k])
 
 
-def _save_writer_record(spec, g, firm, current, plan, result):
-    """The writer's full requests and replies, for audit, with the episodes of each version's digests."""
+def _save_writer_record(spec, g, firm, current, current_text, plan, result):
+    """The writer's full requests and replies, for audit, with the episodes of each version's digests and how the
+    revision differs from the current instructions (diff_text), to set beside the rationale's account of it."""
     folder = os.path.join(spec["out"], spec["name"], f"g{g:02d}", "writer")
     os.makedirs(folder, exist_ok=True)
     digests_from = [{"version": vid, "current": vid == current, "episodes": folders} for vid, folders in plan]
     with open(os.path.join(folder, f"{firm_key(firm)}.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump({"digests_from": digests_from, "ok": result.ok, "instructions": result.instructions,
-                        "rationale": result.rationale, "attempts": result.attempts}, f, allow_unicode=True,
+                        "rationale": result.rationale,
+                        "diff_from_current": diff_text(current_text, result.instructions) if result.ok else None,
+                        "attempts": result.attempts}, f, allow_unicode=True,
                        sort_keys=False, width=120)
 
 

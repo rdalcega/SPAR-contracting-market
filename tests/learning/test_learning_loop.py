@@ -229,12 +229,13 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
         assert read[(firm, 1)].count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
         second = read[(firm, 2)]
         assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4
-        assert second.count(": VERSION 1 ==") == 4 and "-- VERSION 1 (written for generation 1) --\nRule 1-" in second
+        assert second.count(": VERSION 1 ==") == 4 and "-- VERSION 1 (written for generation 1) --\n@ at the start:\n+ Rule 1-" in second
         assert ("version 1 (challenger) against version 0 (incumbent): challenger not kept; measured effect on your "
                 "firm's score +0.000 per task (standard error 0.000, 8 seeds).") in second
         record = yaml.safe_load(open(tmp_path / "dry" / "g02" / "writer" / f"{lineage.firm_key(firm)}.yaml"))
         assert [(d["version"], d["current"], len(d["episodes"])) for d in record["digests_from"]] == \
             [(0, True, 4), (1, False, 4)]
+        assert record["diff_from_current"].startswith("@ at the start:\n+ Rule 2-")  # what the revision changed, beside its rationale
     for fs in state.firms.values():
         decided = [v for v in fs.versions if v.kept is not None]
         assert len(decided) == 2 and all(v.mean == 0.0 and not v.kept for v in decided)
@@ -305,6 +306,7 @@ def test_the_writer_checks_questions_point_to_the_questions_not_a_request():
     from learning.writer_check import question_messages
     text = question_messages(messages("R", V0, 0, [(0, "d")], role="buyer"), ["How many?"])[0]["content"]
     assert 'under "QUESTIONS"' in text and "REQUEST" not in text and text.rstrip().endswith("1. How many?")
+    assert "THE TEXT TO EDIT" not in text and text.index("== EPISODE 1:") < text.index("== QUESTIONS ==")
 
 
 def test_the_writer_names_the_arms_goal():

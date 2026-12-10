@@ -37,7 +37,7 @@ from .firm import contract_profit, firm_data
 from .lineage import change
 from .logs import load_episode
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
-from .writer import messages, model_writer, resolve_writer, revise, rules_text
+from .writer import AGAIN, WRITER_PROMPT, messages, model_writer, resolve_writer, revise, rules_text
 
 
 PROMPTS_PER_FIRM = 2
@@ -97,7 +97,7 @@ def truth(ep, pid, kind):
 def question_messages(base, asked):
     """The writer's prompt with the request replaced by numbered questions (the opening's pointer to the request
     names the questions instead)."""
-    head = base[0]["content"].split("== REQUEST ==")[0]
+    head = base[0]["content"].split(f"== {AGAIN} ==")[0]  # the questions follow the digests, not the text to edit
     pointer = 'Your specific task is at the end, under "REQUEST".'
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request: update question_messages")
@@ -146,7 +146,8 @@ def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
     llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5, "network_patience_s": 900,
            **(llm or {})}
     _same_check(out, json.loads(json.dumps({"arm": arm, "writer": writer_spec, "llm": llm, "digests": DIGESTS,
-                                            "baseline": os.path.abspath(baseline_dir)})))
+                                            "baseline": os.path.abspath(baseline_dir),
+                                            "writer_prompt": WRITER_PROMPT})))
     tracker = RunTracker(cost_cap, os.path.join(out, "spend.json"))
     if tracker.reached():
         raise RuntimeError(f"cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")

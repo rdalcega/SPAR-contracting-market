@@ -172,6 +172,11 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
         check_resume(started, now)
     with pytest.raises(ValueError, match="started with in max_prompts; .*commit 0a1842f"):  # even with digests pinned
         check_resume(started, check_spec(spec(tmp_path, digests=4)))
+    before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"}
+    with pytest.raises(ValueError, match="started with in writer_prompt; .*as diffs.*commit fffbaba"):
+        check_resume(before_diffs, now)
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-10'"):  # not a switch
+        check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
 
 
 def test_a_run_extended_later_is_the_run_it_would_have_been_had_it_gone_on(tmp_path):
@@ -741,7 +746,32 @@ def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versio
     assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
 
 
-def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_current_one(tmp_path):
+def test_the_writer_sees_other_versions_as_diffs_and_the_current_one_last_before_the_request(tmp_path):
+    from learning.writer import AGAIN, diff_text
+    current = "Rule A.\n\nRule B.\nOld anecdote."
+    assert diff_text(current, current + "\n") == "(the same text as the current instructions)"  # blank lines aside
+    assert diff_text(current, "Rule A.\nRule B, changed.\nRule C.") == \
+        ('@ after "Rule A.":\n- Rule B.\n- Old anecdote.\n+ Rule B, changed.\n+ Rule C.\n'
+         "(1 other line the same as in the current instructions)")
+    placed = {diff_text("A\nB", other) for other in ("X\nA\nB", "A\nX\nB", "A\nB\nX")}  # where an insertion goes
+    assert placed == {'@ at the start:\n+ X\n(2 other lines the same as in the current instructions)',
+                      '@ after "A":\n+ X\n(2 other lines the same as in the current instructions)',
+                      '@ after "B":\n+ X\n(2 other lines the same as in the current instructions)'}
+    assert diff_text("A\nA", "A").startswith('@ after "A":\n- A')  # one of two equal lines went: the second
+    assert diff_text("x" * 70, "y").startswith('@ at the start:\n- ' + "x" * 70)
+    assert diff_text("x" * 70 + "\nB", "x" * 70 + "\nC").startswith('@ after "' + "x" * 60 + '...":')
+    fs = firm_after_two_tests()
+    _, text = writer_prompt(tmp_path, "compete", fs)
+    versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
+    assert '-- VERSION 2 (written for generation 2) --\n@ after "Test each result.":\n+ Bid low.\n(1 other' in versions
+    assert "a line starting \"- \" is removed from the current instructions there" in versions
+    again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
+    assert again == fs.version(1).text and text.rindex("== EPISODE 8:") < text.index(f"== {AGAIN} ==")
+    assert "repeated just above (17 characters)" in request and "change, add or remove any lines" in request
+    assert "verbatim" not in request and "copy each line you keep exactly" in request
+
+
+def test_the_cap_on_versions_shown_never_drops_the_current_one(tmp_path):
     fs = lineage.FirmState()
     for i in range(1, 12):
         fs.versions.append(lineage.Version(i, f"Rule {i}: " + "x" * 2900 + f"\nEnd of rule {i}.", 0 if i <= 3 else 3,
@@ -755,7 +785,8 @@ def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_curre
     assert "-- VERSION 3 (written for generation 3): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --" in versions
     shown = [5, 6, 7, 8, 9, 10, 11]  # the 7 newest besides the current one, under the default cap of 8
     for v in fs.versions[1:]:
-        assert (v.text in versions) == (v.id in shown) and (v.rationale in versions) == (v.id in shown or v.id == 3)
+        assert (f"+ Rule {v.id}: " in versions) == (v.id in shown)
+        assert (v.rationale in versions) == (v.id in shown or v.id == 3)
     assert "(The oldest versions are left out: 0, 1, 2, 4. Their tests are still listed below.)" in versions
     _, small = writer_prompt(tmp_path, "compete", fs, max_prompts=1)
     assert "left out: 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11." in small and "VERSION 3 (written for generation 3)" in small
@@ -765,7 +796,7 @@ def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_curre
     fs.rival_pool = [f"g11/s{s}_p1/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
     versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
-    assert text.count(": VERSION 3 ==") == 4 and fs.version(3).text in versions  # its digests: never left out
+    assert text.count(": VERSION 3 ==") == 4 and "+ Rule 3: " in versions  # its digests: never left out
     assert "left out: 0, 1, 2, 4. Their" in versions  # 5 to 10 fill the cap, with 3 and 11
 
 

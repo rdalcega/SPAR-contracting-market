@@ -75,6 +75,11 @@ def test_a_writer_check_resumes_only_as_the_same_check_and_keeps_its_spend(tmp_p
         wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01, arm="welfare")
     with pytest.raises(ValueError, match="differs in writer"):
         wc.run(str(tmp_path / "baseline"), {"provider": "mock", "model": "other"}, str(tmp_path / "c"), 0.01)
+    kept = json.load(open(tmp_path / "c" / "check.json"))
+    json.dump({k: v for k, v in kept.items() if k != "writer_prompt"}, open(tmp_path / "c" / "check.json", "w"))
+    with pytest.raises(ValueError, match="differs in writer_prompt"):  # a check begun under an earlier layout
+        wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
+    json.dump(kept, open(tmp_path / "c" / "check.json", "w"))
     (tmp_path / "c" / "spend.json").write_text(json.dumps({"dollars": 0.02}))  # a cap spent by an earlier start
     with pytest.raises(RuntimeError, match="cost cap"):
         wc.run(str(tmp_path / "baseline"), {"provider": "mock"}, str(tmp_path / "c"), 0.01)
