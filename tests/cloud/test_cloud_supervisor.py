@@ -675,3 +675,14 @@ def test_a_run_that_needs_a_person_while_a_vm_stop_is_pending_is_not_resumed_whe
     w.tick()
     assert w.run("a")["state"] == "needs_person" and w.started("a") == 1
     assert w.started("b") == 2
+
+
+def test_a_resume_sent_while_a_run_is_still_pausing_is_kept(tmp_path):
+    w = World(tmp_path)
+    w.tick()
+    w.ctl("pause", "a")
+    w.ctl("resume", "a")  # before a has paused
+    w.end("a", 7, "operator", "paused")
+    w.tick()
+    w.tick()
+    assert w.run("a")["state"] == "running" and w.started("a") == 2

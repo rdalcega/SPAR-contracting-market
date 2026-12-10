@@ -19,6 +19,11 @@ if ! command -v gcloud >/dev/null && [ ! -x /snap/bin/gcloud ]; then
   for attempt in 1 2 3; do snap install google-cloud-cli --classic && break; sleep 20; done
   [ -x /snap/bin/gcloud ]
 fi
+# gcloud is a snap on Ubuntu's images, and a snap refuses to run for a user whose home is outside /home ("home
+# directories outside of /home needs configuration") unless snapd is told where homes are: spar's is /srv/spar.
+if [ -x /snap/bin/gcloud ] && [ "$(snap get system homedirs 2>/dev/null)" != /srv ]; then
+  snap set system homedirs=/srv
+fi
 
 as_spar() { sudo -u spar -H bash -c "$1"; }
 as_spar "[ -x ~/.local/bin/uv ] && ~/.local/bin/uv --version | grep -q ' $UV_VERSION' \

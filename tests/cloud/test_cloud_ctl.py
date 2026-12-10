@@ -158,3 +158,13 @@ def test_a_refused_resize_starts_the_vm_again(monkeypatch):
     except SystemExit:
         pass
     assert calls[-1][1:4] == ["compute", "instances", "start"]
+
+
+def test_setup_on_an_existing_vm_updates_its_startup_script():
+    fake = Recorder(existing=True, enabled=ctl.APIS)
+    ctl.setup(ctl.Gcloud(CFG, runner=fake))
+    update = fake.made("instances", "add-metadata")
+    assert update and update[0][-2].endswith("cloud/startup.sh")
+    fresh = Recorder(existing=False, enabled=ctl.APIS)
+    ctl.setup(ctl.Gcloud(CFG, runner=fresh))
+    assert not fresh.made("instances", "add-metadata")  # a new VM gets it with its creation

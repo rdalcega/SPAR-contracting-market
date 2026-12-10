@@ -139,13 +139,19 @@ def setup(g):
     g.ensure(f"firewall rule {FIREWALL}", ["compute", "firewall-rules", "describe", FIREWALL],
              ["compute", "firewall-rules", "create", FIREWALL, "--network=default", "--direction=INGRESS",
               "--allow=tcp:22", f"--source-ranges={IAP_RANGE}", f"--target-tags={TAG}"])
-    g.ensure(f"VM {vm['name']}", ["compute", "instances", "describe", vm["name"], f"--zone={cfg['zone']}"],
+    startup = os.path.join(HERE, "startup.sh")
+    describe_vm = ["compute", "instances", "describe", vm["name"], f"--zone={cfg['zone']}"]
+    if g.exists(describe_vm):  # its boot script as the repo has it now (it runs at every boot)
+        print(f"VM {vm['name']}: exists; updating its startup script")
+        g.run(["compute", "instances", "add-metadata", vm["name"], f"--zone={cfg['zone']}",
+               f"--metadata-from-file=startup-script={startup}"])
+    g.ensure(f"VM {vm['name']}", describe_vm,
              ["compute", "instances", "create", vm["name"], f"--zone={cfg['zone']}",
               f"--machine-type={vm['machine_type']}", f"--image-family={vm['image_family']}",
               f"--image-project={vm['image_project']}", f"--boot-disk-size={vm['disk_gb']}GB",
               "--boot-disk-type=pd-balanced", f"--service-account={email}", "--scopes=cloud-platform",
               f"--tags={TAG}", "--metadata=enable-oslogin=TRUE",
-              f"--metadata-from-file=startup-script={os.path.join(HERE, 'startup.sh')}"])
+              f"--metadata-from-file=startup-script={startup}"])
     # What every ctl command needs: read the records and status, upload code bundles (deploy), SSH through IAP with
     # sudo, find the VM (compute.viewer: gcloud compute ssh looks up the project), stop, start and resize it, and act
     # as the VM's service account (vm-start, vm-resize). An operator who runs setup may hold the right to grant only

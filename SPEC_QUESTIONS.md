@@ -1458,3 +1458,21 @@ GPT review of the design. Q30 is of the same family.
   macOS; it needs a host that allows unprivileged user namespaces.
 - Decided (2026-12-09, by the user): accepted. The Linux sandbox is the same market as it is, without a mount
   namespace; it is run on Linux (the sandbox tests on the VM) before any paid run.
+
+### Q122. On Linux, a program stopped by its CPU limit is reported with slightly less CPU time than the limit
+
+- Section: `turns.md` 6.3, the `cpu_limit` row ("it ended by the signal SIGXCPU after its CPU time (as the operating
+  system reports it when the program ends) reached `compute.cpu_s` seconds"), and the `killed` row ("or by a SIGXCPU
+  before its CPU time reached `compute.cpu_s` (one it sent itself)")
+- Case: the sandbox tests' first run on Linux (the experiment VM, Ubuntu 24.04, kernel 7.0, HZ 1000).
+  `while True: pass` with `cpu_s` 2 ended by SIGXCPU, but the CPU time `wait4` reported was 1.9993 to 1.9994 s, so the
+  literal rule made it `killed`, "(stopped: the program was killed)", instead of `cpu_limit`. A child busy-looping
+  under RLIMIT_CPU of 1, 2 and 5 s was reported 0.6 to 1.3 ms short every time: the kernel checks the limit against
+  its tick-sampled CPU clock and reports the precisely measured time, which can be lower. On a loaded host the gap
+  grows: with 48 single-threaded programs at once on the VM's 16 cores, up to 5.8 ms; with 32 programs of 4 busy
+  threads each, up to 10.5 ms. macOS does not show this.
+- Reading taken: on Linux, a SIGXCPU with the reported CPU time within 0.1 s of `compute.cpu_s` is `cpu_limit`
+  (`market/sandbox.py`, `_CPU_SLACK_S`), ten times the largest gap measured. The limit is what stopped it, and the
+  rule's purpose, telling a limit from a SIGXCPU the program sent itself, holds: a self-sent one within 0.1 s of the
+  limit is the only case read differently. macOS keeps the exact comparison.
+- Open: the user decides.

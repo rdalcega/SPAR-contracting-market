@@ -362,7 +362,12 @@ class Supervisor:
                         r["after_stop"] = "restart"
                         self.note(name, "the VM stop was called off: resumes once it has paused")
                         continue
-                if cmd == "restart" and r["state"] == "running":
+                if r["state"] == "stopping":  # still pausing (say, for a pause just sent): go on once it has
+                    if r.get("after_stop") != "restart":
+                        r.pop("resume_on_boot", None)
+                        r["after_stop"] = "restart"
+                        self.note(name, f"{cmd} by an operator: starts again once it has paused")
+                elif cmd == "restart" and r["state"] == "running":
                     self.stop(name, "restart")
                 elif r["state"] in RESUMABLE:
                     r["next_start"] = None

@@ -57,6 +57,10 @@ except BaseException as error:
     raise SystemExit(1)
 """
 _LINUX = sys.platform.startswith("linux")
+# Linux sends SIGXCPU when its tick-sampled CPU clock reaches the limit, then reports the program's CPU time measured
+# precisely, which can be lower: on the experiment VM up to 1.3 ms alone and 10.5 ms with 128 busy threads on its 16
+# cores. Within 0.1 s of the limit is the limit (SPEC_QUESTIONS Q122). macOS is exact.
+_CPU_SLACK_S = 0.1 if _LINUX else 0.0
 _LINUX_RUNNER = """\
 import sys
 before = set(sys.modules)
@@ -105,6 +109,7 @@ if libc.prctl(22, 2, ctypes.byref(Program(len(code) // 8, ctypes.addressof(text)
     raise OSError(ctypes.get_errno(), "seccomp failed")
 for name in set(sys.modules) - before - {"resource"}:  # as the macOS runner leaves them
     del sys.modules[name]
+os.environ.clear()  # started with none: what is here the interpreter added (LC_CTYPE, its C locale coercion)
 os.write(1, b"\\0")
 code = sys.stdin.buffer.read()
 sys.stdin.close()
@@ -410,7 +415,7 @@ def run_program(code, compute):
     out = out.removeprefix(_STARTED)
     if stop:
         status = stop
-    elif exit_code == -signal.SIGXCPU and usage.ru_utime + usage.ru_stime >= compute["cpu_s"]:
+    elif exit_code == -signal.SIGXCPU and usage.ru_utime + usage.ru_stime >= compute["cpu_s"] - _CPU_SLACK_S:
         status = "cpu_limit"
     elif len(out) > limit:
         status = "output_limit"
