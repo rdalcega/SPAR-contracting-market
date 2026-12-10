@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "7f636f880c3c40b0758b44cb7d946a3fbcf19bed1a516fa7c0399e6c5e614143",
+ "model": "claude-opus-5-5",
+ "pair": "manager_0_g16_1.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nRevision B keeps version 13 unchanged. Version 13 is the current incumbent, having beaten version 10 by +0.034, which is within noise.\n\nRevision A mostly reverts toward version 10:\n- **Price-cap floor:** it raises the floor from 15 back to 17, so the agent skips more capped posts.\n- **Refine timing:** it loosens the rule from start+2 <= deadline to start+1 <= deadline. That permits refines that can land after the deadline if they take 2 days, which is the failure the tighter rule was meant to prevent.\n- **Wording:** its remaining edits only rephrase prohibitions already in version 13, such as no second fresh run and no second refine.\n\nThe episode data favours version 13 slightly:\n- Version 13 episodes scored +27.3, -7.2, -0.2 and -0.2, and produced the only profitable contracts.\n- Version 10 episodes scored -0.1, -0.2, -19.5 and -0.1. The large loss was a refine-plus-extra-fresh-run chain that buyers ended.\n\nThe main problem in most episodes is that no bids were accepted at a price of 20. Neither revision addresses it, and A's higher cap floor makes it marginally worse.\n\nA therefore adds risk with no clear benefit, so B is the safer choice and probably slightly better.\n</comparison>\n<better>B</better>"
+}

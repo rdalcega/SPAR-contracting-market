@@ -1,0 +1,55 @@
+{
+ "prompt_sha": "140010e3fa9280a842fee8ae92c279d090dc90d82fdc48904d3696f666fc2cdc",
+ "model": "claude-haiku-5-5",
+ "firm": "manager_1",
+ "generation": 19,
+ "layout": "now",
+ "sample": 0,
+ "questions": [
+  [
+   "current",
+   "Which version of your firm's instructions is the current one? Give its version number.",
+   16
+  ],
+  [
+   "episode_other",
+   "Which version of your firm's instructions did your firm's agent follow in episode 8? Give its version number.",
+   15
+  ],
+  [
+   "episode_current",
+   "Which version of your firm's instructions did your firm's agent follow in episode 4? Give its version number.",
+   16
+  ],
+  [
+   "which_other",
+   "In which episodes did your firm's agent follow a version other than the current instructions? Give the episode numbers, separated by commas.",
+   [
+    5,
+    6,
+    7,
+    8
+   ]
+  ],
+  [
+   "challenger",
+   "Your firm's agent followed two versions in these episodes. In the most recent test between those two versions, which one was the challenger? Give its version number.",
+   16
+  ],
+  [
+   "best_current",
+   "Among the episodes in which your firm's agent followed the current instructions, in which one did your firm get its highest score? Give the episode number.",
+   [
+    3
+   ]
+  ],
+  [
+   "worst_other",
+   "Among the episodes in which your firm's agent followed the other version, in which one did your firm get its lowest score? Give the episode number.",
+   [
+    8
+   ]
+  ]
+ ],
+ "reply": "<answer1>16</answer1>\n<answer2>15</answer2>\n<answer3>16</answer3>\n<answer4>5,6,7,8</answer4>\n<answer5>16</answer5>\n<answer6>3</answer6>\n<answer7>8</answer7>"
+}

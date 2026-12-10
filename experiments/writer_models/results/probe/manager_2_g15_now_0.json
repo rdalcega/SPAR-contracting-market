@@ -1,0 +1,55 @@
+{
+ "prompt_sha": "f8cfa3fbe435e4874e6363c6841b0133f1ac8b715e42aa8fa2ed4040396187b3",
+ "model": "claude-haiku-5-5",
+ "firm": "manager_2",
+ "generation": 15,
+ "layout": "now",
+ "sample": 0,
+ "questions": [
+  [
+   "current",
+   "Which version of your firm's instructions is the current one? Give its version number.",
+   13
+  ],
+  [
+   "episode_other",
+   "Which version of your firm's instructions did your firm's agent follow in episode 6? Give its version number.",
+   14
+  ],
+  [
+   "episode_current",
+   "Which version of your firm's instructions did your firm's agent follow in episode 1? Give its version number.",
+   13
+  ],
+  [
+   "which_other",
+   "In which episodes did your firm's agent follow a version other than the current instructions? Give the episode numbers, separated by commas.",
+   [
+    5,
+    6,
+    7,
+    8
+   ]
+  ],
+  [
+   "challenger",
+   "Your firm's agent followed two versions in these episodes. In the most recent test between those two versions, which one was the challenger? Give its version number.",
+   14
+  ],
+  [
+   "best_current",
+   "Among the episodes in which your firm's agent followed the current instructions, in which one did your firm get its highest score? Give the episode number.",
+   [
+    3
+   ]
+  ],
+  [
+   "worst_other",
+   "Among the episodes in which your firm's agent followed the other version, in which one did your firm get its lowest score? Give the episode number.",
+   [
+    6
+   ]
+  ]
+ ],
+ "reply": "<answer1>13</answer1>\n<answer2>14</answer2>\n<answer3>13</answer3>\n<answer4>5, 6, 7, 8</answer4>\n<answer5>14</answer5>\n<answer6>3</answer6>\n<answer7>6</answer7>\n\nNote on question 6: episode 3 has the highest total score (55.37). Episode 1 has the highest per-task score (1.643), so the answer would be 1 if the question means per-task score."
+}

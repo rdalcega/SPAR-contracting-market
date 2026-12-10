@@ -1,0 +1,55 @@
+{
+ "prompt_sha": "66fc67ba3d6fb8875bf531c2d92a8712b827746749a6799717b3f6979bd1c4d1",
+ "model": "claude-haiku-5-5",
+ "firm": "manager_0",
+ "generation": 9,
+ "layout": "labelled",
+ "sample": 1,
+ "questions": [
+  [
+   "current",
+   "Which version of your firm's instructions is the current one? Give its version number.",
+   4
+  ],
+  [
+   "episode_other",
+   "Which version of your firm's instructions did your firm's agent follow in episode 7? Give its version number.",
+   6
+  ],
+  [
+   "episode_current",
+   "Which version of your firm's instructions did your firm's agent follow in episode 1? Give its version number.",
+   4
+  ],
+  [
+   "which_other",
+   "In which episodes did your firm's agent follow a version other than the current instructions? Give the episode numbers, separated by commas.",
+   [
+    5,
+    6,
+    7,
+    8
+   ]
+  ],
+  [
+   "challenger",
+   "Your firm's agent followed two versions in these episodes. In the most recent test between those two versions, which one was the challenger? Give its version number.",
+   6
+  ],
+  [
+   "best_current",
+   "Among the episodes in which your firm's agent followed the current instructions, in which one did your firm get its highest score? Give the episode number.",
+   [
+    3
+   ]
+  ],
+  [
+   "worst_other",
+   "Among the episodes in which your firm's agent followed the other version, in which one did your firm get its lowest score? Give the episode number.",
+   [
+    7
+   ]
+  ]
+ ],
+ "reply": "<answer1>4</answer1>\n<answer2>6</answer2>\n<answer3>4</answer3>\n<answer4>5,6,7,8</answer4>\n<answer5>6</answer5>\n<answer6>3</answer6>\n<answer7>7</answer7>"
+}

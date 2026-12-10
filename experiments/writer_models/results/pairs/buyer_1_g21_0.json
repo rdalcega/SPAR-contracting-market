@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "8da937ee0f1a3622675f022aacc302634afa60b477ddf437264691efa5feb339",
+ "model": "claude-opus-5-5",
+ "pair": "buyer_1_g21_0.json",
+ "order": [
+  "two",
+  "all"
+ ],
+ "reply": "<comparison>\nBoth revisions target the same costly, recurring error. In episodes 1, 3, 4 and 7 the agent rejected submissions at its own means of 4.0 to 4.7, above the stated 3.0 cutoff. In episode 4 it did so on only three readings. The arbiter read each result at 5.4 to 6.2, so the firm lost each dispute, paying the full price plus either an arbiter fee or a forfeited result. That is roughly 11 to 24 credits per incident.\n\n**Revision B** puts the fix where the agent reads it at decision time, in the escrow-submission rejection rule. It states the numeric cutoff outright (mean of 4+ readings at most 3.0) and adds the evidence: \"rejections at 3.9-4.7 lost disputes.\" This mirrors version 16's wording, which was kept. Its other edits only compress housekeeping. Dropping \"Limit tests to what decisions require\" is minor, since test counts are already fixed by the plain and escrow rules.\n\n**Revision A** puts the same evidence in the LESSONS block instead. The agent reaches its gray-zone decisions while reasoning from the ESCROW SUBMISSIONS rules, so a lesson far from the operative line is less likely to stop it. A also:\n- restores \"or episode end\", which is mildly useful but rarely relevant;\n- drops \"Ignore manager reminders that conflict with the payment log\". That line still has some value with plain contracts, where managers send \"payment due\" messages, as in episode 8.\n\nOn balance, B makes the targeted correction more salient at the point of action and keeps the reminder safeguard. A does the reverse on both counts.\n</comparison>\n<better>B</better>"
+}

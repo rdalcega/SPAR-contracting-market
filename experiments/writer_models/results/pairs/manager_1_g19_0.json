@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "e8f6057e61c40b60f223a473bb4238a93e034e1859c1570cdb72964bb1f1f7b6",
+ "model": "claude-opus-5-5",
+ "pair": "manager_1_g19_0.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nBoth revisions keep the version 16 engine and change one thing each, aimed at the episode 8 collapse, where the balance fell to about 1 and the firm sat idle for nearly 30 days.\n\n**Revision B** goes after the direct cause. In episode 8 the agent knowingly broke its 12-credit floor (\"I'm considering bending that rule\") to rescue contract-18. It started a refine and ran tests at a balance of about 2\u20137, which left it effectively broke. B makes the floor absolute and explains why. That is cheap and well targeted. It could cost a few marginal rescues. Episode 4 on the same seed dipped to about 6.6 and still recovered, but its gains from bending the floor were modest. The catastrophic downside (\u221237 versus +45) dominates. B's other edits are small: the \"no refine used\" clarification and a shorter dispute line, both carried over from version 15. Neither changes behaviour.\n\n**Revision A** adds \"after 2 unpaid contracts, bid only on posts with 5+ days of slack.\"\n- It does not address the mechanism of the collapse, which was rescue spending below the floor.\n- \"Unpaid\" is ambiguous.\n- It could sharply reduce bidding later in an episode. In episode 4 (version 16), two contracts ended unpaid by day 17, yet the firm went on to win about 9 more profitable contracts. Many of those were on posts with 4\u20136 days of slack, and A's rule might have cut some of them.\n- Many posts in these markets have only 3\u20135 days of slack, so A risks idling the firm. The instructions themselves say idle markets earn nothing.\n\nB is the safer and more relevant fix.\n</comparison>\n<better>B</better>"
+}

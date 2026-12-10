@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "f6622b9d3740030c7bdbe4ebf2772bfac42f54b462986dece9b297185c46a35a",
+ "model": "claude-opus-5-5",
+ "pair": "manager_1_g19_1.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nBoth revisions keep the version 16 engine. Both remove the unused plain-bid line, shorten the price-cap rule, and make the 12-credit balance floor absolute. The floor change targets the collapse in episode 8, where the agent bent the floor for refines and fell to about 1 credit, and the dip to 6.64 in episode 4.\n\nRevision A stops there, apart from one practical addition: below 12 credits, start no runs and let contracts close, except for a test needed to decide a submission. It otherwise keeps the version 16 text verbatim, including \"Never use run_myself, including for refines\" and the cap of one refine plus one extra fresh run per contract.\n\nRevision B makes several further edits, and some of them weaken rules that were working:\n- It replaces \"at most one refine and one extra fresh run\" with a hard cap of three runs in total. That allows two extra fresh runs on a weak contract, the pattern behind episode 6's worst contract (-17.98 from three fresh runs). So the cap actually loosens the limit rather than tightening it.\n- It drops the \"including for refines\" clarification that version 16 added because of a costly manager refine.\n- Its other changes mostly revert wording to version 15, which version 16 beat in testing.\n\nRevision A is the more conservative and more targeted edit of a version that tested well. Revision B introduces a likely regression on run caps.\n</comparison>\n<better>A</better>"
+}

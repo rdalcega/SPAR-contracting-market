@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "5c2211123038693144180fc6f54c8daf4b5ae157aeea60cdfe836d279f51e36e",
+ "model": "claude-opus-5-5",
+ "pair": "manager_1_g10_1.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nRevision A makes one narrow, low-risk change. It widens the refine band from \"3.5 to the threshold\" to \"3.5 to threshold + 0.3\". Means of 5.0 to 5.3 sit in a gap: under the current rules they cannot be submitted, yet they are not low enough to trigger a refine. Refining a result at about 5.1 has an expected quality near 7, so it almost always qualifies. The cost is one employee refine (about 2.8), still capped at one per contract and subject to the deadline check. The episodes show near-miss contracts closing unpaid at a loss of 5 to 15 credits each. The logs also show refines from about 4.9 to 5.0 reaching 6.8 to 7.7 and being approved. The gain is small, because the 5.0 to 5.3 band is narrow and timing often blocks the refine anyway. Still, the expected value is clearly positive and nothing else changes.\n\nRevision B changes pricing. After any lost bid at 15, it bids 13 on that buyer's later posts. In most episodes, one buyer accepted 15 repeatedly and supplied most of the contracts, for example 18 wins in episode 4. Losses at 15 happen to that buyer too, through withdrawn posts or other managers. So the rule would often trigger and cut 2 credits from every later contract with the firm's best customer. That could easily cost 10 to 30 credits per episode.\n\nThe possible upside is winning some work from the buyer who states caps. But those caps were about 10 to 13.7, often below 13, and that buyer's contracts were also where several low-quality runs and rejections occurred. The rule is untested and likely net negative. Dropping the 16 fallback is harmless, but it does not offset this.\n\nA is a safe, small improvement. B risks lowering revenue on the main income stream.\n</comparison>\n<better>A</better>"
+}

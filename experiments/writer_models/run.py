@@ -1,0 +1,510 @@
+"""Writer models experiment (2026-12-10): this branch's writer prompt, rebuilt for recorded writer turns of the Haiku
+compete run (r70), sent to Haiku 5.5, Sonnet 5.5 and Opus 5.5; a Fable 5.2 judge compares their revisions and writes
+its own; each writer is then shown the judge's reply and asked what it thinks of it and how it would change the
+writer's prompt, and so is a new Fable session. Two side studies on the same prompts: whether Haiku can tell which
+version each digest belongs to (probe), and Haiku with only the two versions whose digests are shown (variant).
+
+    uv run python -m experiments.writer_models.run main RUN_DIR OUT_DIR --cost-cap USD [--parallel 2] [--build-only]
+    uv run python -m experiments.writer_models.run probe RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
+    uv run python -m experiments.writer_models.run variant RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
+    uv run python -m experiments.writer_models.run pairs RUN_DIR OUT_DIR --variant-dir DIR --cost-cap USD
+
+Cases: two per firm, one from generations 4 to 13 and one from 14 on, drawn with a fixed seed among the turns whose
+digests come from two versions (the current one and the other one of the latest test). Every model runs through
+Claude Code (as r70's writer did), the writers at medium effort with one retry on an unusable reply, as the loop
+gives; Fable at high effort. The judge sees the revisions blind, labelled X, Y and Z in a fixed random order per
+case. Each reply is kept in OUT_DIR/<firm>_g<gen>/<stage>.json as soon as it comes back, with the hash of its prompt
+and model, so a rerun sends only what is missing and refuses a kept reply to any other prompt.
+"""
+
+import argparse
+import glob
+import json
+import os
+import random
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import yaml
+
+from experiments.writer_layout.simulate import attempt, build, fingerprint, sections
+from learning import lineage
+from learning.episodes import RunTracker
+from learning.loop import _writer_llm
+from learning.objective import request_goal
+from learning.writer import AGAIN, CAP, CURRENT, DIFF_KEY, RETRY, diff_text, model_writer, versions_text
+from market import models
+
+SEED = 20261210
+PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0),
+          "claude-fable-5-2": (8.0, 40.0)}  # list prices per million tokens: notional, for the cost cap only
+
+
+def spec(model, effort):
+    return {"provider": "claude_code", "model": model, "price_in_per_m": PRICES[model][0],
+            "price_out_per_m": PRICES[model][1], "temperature": None, "max_tokens": 32000,
+            "extra_body": {"reasoning": {"effort": effort}}}
+
+
+WRITERS = {"haiku": spec("claude-haiku-5-5", "medium"), "sonnet": spec("claude-sonnet-5-5", "medium"),
+           "opus": spec("claude-opus-5-5", "medium")}
+FABLE = spec("claude-fable-5-2", "high")
+START, END = "<<<<< WRITER PROMPT START >>>>>", "<<<<< WRITER PROMPT END >>>>>"
+EPISODE = re.compile(r"== EPISODE (\d+): VERSION (\d+)( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
+
+JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
+writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
+and Z: the full instructions, how they differ from the current instructions (in the notation of the prompt's \
+VERSIONS section) and the writer's rationale.
+
+Your task, as a judge:
+1. Compare and contrast the three revisions. For each, say what it changes, how well its changes follow from the \
+evidence in the prompt (the market rules, the versions and their rationales, the tests between versions, the episode \
+digests), what it gets right, and what it gets wrong or leaves out. Then rank the three by how much you expect each \
+to raise {goal} if played, best first.
+2. Write the instruction set you judge best for this firm, given all the data in the prompt. You may build on any \
+revision or version, or on none. It must meet the writers' requirements: under {cap} characters, and no participant \
+named (their IDs change every market).
+
+Reply with your comparison between <comparison> and </comparison>, the three labels ranked best first between \
+<ranking> and </ranking> (for example <ranking>Y, X, Z</ranking>), your instruction set between <instructions> and \
+</instructions>, and a short rationale for it between <rationale> and </rationale>."""
+
+CHANGES = """The writer's prompt ({which}) will be revised so that writers, models like you or other models, are more \
+likely to write better instructions. How would you change it? Each change must be informational or organizational \
+only: which information the prompt gives and how much of it, in what order, under what headings and labels, and in \
+what format. And each must be neutral about the instructions: it must not tell, ask or hint to the writer what kind \
+of instructions to write. No preferred strategies, contents, styles, lengths or types of instructions, and no advice \
+about the market or how to play in it. Number your changes and, for each, say exactly what to change in the prompt \
+and why it would help a writer write better instructions."""
+
+FOLLOWUP = """== FOLLOW-UP ==
+
+Your reply above is one of three revisions of these instructions, each written by a different AI model from the same \
+prompt, the one you received. The three are shown below, labelled X, Y and Z; yours is {label}. A judge, another AI \
+model, then read that same prompt and the three revisions, compared them and wrote the instruction set it judges \
+best. Its full reply follows the revisions.
+
+{revisions}
+
+<<<<< JUDGE'S REPLY START >>>>>
+{judge}
+<<<<< JUDGE'S REPLY END >>>>>
+
+Please answer two questions.
+
+1. What do you think of the judge's judgement and of its ideas, the instruction set it wrote included? Say where you \
+agree and where you disagree, and why, from the evidence in the prompt.
+
+2. {changes}
+
+Reply with your answer to 1 between <opinion> and </opinion>, then your answer to 2 between <prompt_changes> and \
+</prompt_changes>."""
+
+REVIEW = """Below are: a prompt that three AI writers each received, between the WRITER PROMPT markers; the three \
+revisions they wrote, labelled X, Y and Z; and the reply of a judge, another AI model, who read the same prompt and \
+the three revisions, compared them and wrote the instruction set it judges best. Your task is at the end, under YOUR \
+TASK.
+
+{start}
+
+{prompt}
+
+{end}
+
+{revisions}
+
+<<<<< JUDGE'S REPLY START >>>>>
+{judge}
+<<<<< JUDGE'S REPLY END >>>>>
+
+== YOUR TASK ==
+
+{changes}
+
+Reply with your changes between <prompt_changes> and </prompt_changes>."""
+
+
+class Calls:
+    """Model calls kept on disk: call() sends one only if no reply to this very prompt is kept yet."""
+
+    def __init__(self, run_spec, cost_cap, out):
+        self.llm, self.out = _writer_llm(run_spec), out
+        self.tracker = RunTracker(cost_cap, os.path.join(out, "spend.json"))
+        self.writers = {}
+
+    def complete(self, model_spec):
+        key = json.dumps(model_spec, sort_keys=True)
+        if key not in self.writers:
+            self.writers[key] = model_writer(model_spec, self.llm, self.tracker)
+        return self.writers[key]
+
+    @staticmethod
+    def kept(model_spec, msgs, path):
+        """The result kept at path for msgs, None if none; raise if it answers another prompt or model."""
+        if not os.path.exists(path):
+            return None
+        got = json.load(open(path, encoding="utf-8"))
+        if got.get("prompt_sha") != fingerprint(msgs, model_spec):
+            raise SystemExit(f"{path} answers another prompt or model than this code builds: use a new OUT_DIR, "
+                             f"or remove it to send it again")
+        return got
+
+    def call(self, model_spec, msgs, path, revise, meta=None, read=lambda text: text):
+        """The kept or new result for msgs at path (revise: the loop's revise with one retry, the instructions parsed
+        from read(reply); else one reply), or None when the call failed (a rerun sends it again)."""
+        sha = fingerprint(msgs, model_spec)
+        got = self.kept(model_spec, msgs, path)
+        if got is not None:
+            return got
+        try:
+            complete = self.complete(model_spec)
+            if revise:
+                result = attempt(complete, msgs, read)
+            else:
+                reply = complete(msgs)
+                text = reply.text if isinstance(reply, models.Reply) else reply
+                result = {"reply": text}
+        except Exception as e:
+            print(f"{path}: {type(e).__name__}: {e}", file=sys.stderr)
+            return None
+        result = {"prompt_sha": sha, "model": model_spec["model"], **(meta or {}), **result}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=1)
+        os.replace(tmp, path)
+        print(f"{os.path.relpath(path, self.out)}: {'ok' if result.get('ok', True) else 'unusable'} "
+              f"(${self.tracker.total:.2f} so far)", file=sys.stderr)
+        return result
+
+
+def cases(state, run_dir):
+    """Two (firm, generation) per firm, early and late, among turns whose digests come from two versions."""
+    rng = random.Random(SEED)
+    out = []
+    for firm in sorted(state.firms):
+        mixed = []
+        for g in range(4, state.generation + 2):
+            path = os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml")
+            if os.path.exists(path) and len(yaml.safe_load(open(path, encoding="utf-8"))["digests_from"]) == 2:
+                mixed.append(g)
+        for lo, hi in ((4, 13), (14, 99)):
+            pool = [g for g in mixed if lo <= g <= hi]
+            if pool:
+                out.append((firm, rng.choice(pool)))
+            else:
+                print(f"{firm}: no turn with two versions' digests in generations {lo} to {hi}", file=sys.stderr)
+    return out
+
+
+def episodes(text):
+    """[(episode, version, is current, digest text)] of a writer prompt."""
+    out = []
+    for head, body in sections(text):
+        m = EPISODE.fullmatch(f"== {head} ==") if head else None
+        if m:
+            out.append((int(m[1]), int(m[2]), bool(m[3]), body))
+    return out
+
+
+def revisions_text(writes, labels, current_text):
+    blocks = []
+    for w, label in sorted(labels.items(), key=lambda kv: kv[1]):
+        r = writes[w]
+        if not r["ok"]:
+            blocks.append(f"== REVISION {label} ==\n(This writer gave no usable revision.)")
+            continue
+        blocks.append(f"== REVISION {label} ==\nThe full instructions ({len(r['instructions'])} characters):\n"
+                      f"<instructions>\n{r['instructions']}\n</instructions>\n\nHow they differ from the current "
+                      f"instructions:\n{diff_text(current_text, r['instructions'])}\n\nThe writer's rationale: "
+                      f"{r['rationale'] or '(none)'}")
+    return "\n\n".join(blocks)
+
+
+def judge_reply(judge):
+    replies = [a["reply"] or "" for a in judge["attempts"]]
+    if len(replies) == 1:
+        return replies[0]
+    return replies[0] + "\n\n(The instruction set above could not be used; asked again, the judge replied:)\n\n" + \
+        replies[-1]
+
+
+def conversation(prompt, result):
+    """The writer's conversation as attempt() held it, its last reply included."""
+    msgs = list(prompt)
+    for a in result["attempts"][:-1]:
+        msgs += [{"role": "assistant", "content": a["reply"] or ""},
+                 {"role": "user", "content": RETRY.format(why=a["why"], cap=CAP)}]
+    return msgs + [{"role": "assistant", "content": result["attempts"][-1]["reply"] or ""}]
+
+
+def run_case(calls, state, run_dir, out, firm, g, build_only):
+    key = f"{firm}_g{g:02d}"
+    folder = os.path.join(out, key)
+    os.makedirs(folder, exist_ok=True)
+    _, prompt, current = build(state, run_dir, firm, g)
+    text = prompt[0]["content"]
+    current_text = text.split(f"== {AGAIN} ==\n\n", 1)[1].split("\n\n== REQUEST ==", 1)[0]
+    labels = dict(zip(WRITERS, random.Random(f"{SEED}|{key}").sample("XYZ", 3)))
+    meta = {"firm": firm, "generation": g, "current": current}
+    other = next(v for _, v, _, _ in episodes(text) if v != current)
+    for w in WRITERS:  # kept replies must answer this very prompt before the case record is rewritten
+        calls.kept(WRITERS[w], prompt, os.path.join(folder, f"write_{w}.json"))
+    json.dump({**meta, "other": other, "labels": labels, "prompt": prompt}, open(os.path.join(folder, "case.json"), "w"),
+              indent=1)
+    if build_only:
+        return
+    with ThreadPoolExecutor(len(WRITERS)) as pool:
+        got = pool.map(lambda w: calls.call(WRITERS[w], prompt, os.path.join(folder, f"write_{w}.json"), True,
+                                            {**meta, "writer": w, "label": labels[w]}), WRITERS)
+        writes = dict(zip(WRITERS, got))
+    if any(r is None for r in writes.values()):
+        return
+    revisions = revisions_text(writes, labels, current_text)
+    goal = request_goal(state.spec["arm"], state.spec["loss_weight"])
+    judge_msgs = [{"role": "user", "content": (
+        "Below are: a prompt that three AI writers each received, between the WRITER PROMPT markers; the three "
+        "revisions they wrote; and your task, at the end, under JUDGE'S TASK.\n\n"
+        f"{START}\n\n{text}\n\n{END}\n\n{revisions}\n\n== JUDGE'S TASK ==\n\n"
+        + JUDGE_TASK.format(goal=goal, cap=CAP))}]
+    # the judge's own set is the block after its comparison, which may quote the revisions' tags
+    judge = calls.call(FABLE, judge_msgs, os.path.join(folder, "judge.json"), True, {**meta, "labels": labels},
+                       read=lambda reply: reply.split("</comparison>", 1)[-1])
+    if judge is None:
+        return
+    jtext = judge_reply(judge)
+    jobs = []
+    for w in WRITERS:
+        follow = FOLLOWUP.format(label=labels[w], revisions=revisions, judge=jtext,
+                                 changes=CHANGES.format(which="the prompt you received, before your reply"))
+        jobs.append((WRITERS[w], conversation(prompt, writes[w]) + [{"role": "user", "content": follow}],
+                     os.path.join(folder, f"followup_{w}.json"), {**meta, "writer": w, "label": labels[w]}))
+    review = REVIEW.format(start=START, prompt=text, end=END, revisions=revisions, judge=jtext,
+                           changes=CHANGES.format(which="the prompt between the WRITER PROMPT markers"))
+    jobs.append((FABLE, [{"role": "user", "content": review}], os.path.join(folder, "fable_review.json"), meta))
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        list(pool.map(lambda j: calls.call(j[0], j[1], j[2], False, j[3]), jobs))
+
+
+# --- probe: can the writer tell which version each digest belongs to? ---
+
+PROBE_HEAD = ("Answer from the prompt above. Put each answer between <answerN> and </answerN> tags (for example "
+              "<answer1>7</answer1>), with nothing else in the tags but what each question asks for.")
+
+
+def latest_test(state, firm, g, a, b):
+    """The version record of the test between versions a and b, as known when generation g was written."""
+    history = lineage.FirmState(versions=[v for v in state.firms[firm].versions if v.generation < g]).history()
+    return next(v for v in reversed(history) if v.get("kept") is not None and {v["id"], v["parent"]} == {a, b})
+
+
+def probe_questions(state, firm, g, text, current, rng):
+    eps = episodes(text)
+    score = {k: float(re.search(r"Your score: (-?\d+(?:\.\d+)?)", body)[1]) for k, _, _, body in eps}
+    cur = [k for k, v, _, _ in eps if v == current]
+    oth = [k for k, v, _, _ in eps if v != current]
+    other = next(v for _, v, _, _ in eps if v != current)
+    test = latest_test(state, firm, g, current, other)
+    hi = max(score[k] for k in cur)
+    lo = min(score[k] for k in oth)
+    ko, kc = rng.choice(oth), rng.choice(cur)
+    return [
+        ("current", "Which version of your firm's instructions is the current one? Give its version number.",
+         current),
+        ("episode_other", f"Which version of your firm's instructions did your firm's agent follow in episode {ko}? "
+                          "Give its version number.", other),
+        ("episode_current", f"Which version of your firm's instructions did your firm's agent follow in episode "
+                            f"{kc}? Give its version number.", current),
+        ("which_other", "In which episodes did your firm's agent follow a version other than the current "
+                        "instructions? Give the episode numbers, separated by commas.", sorted(oth)),
+        ("challenger", "Your firm's agent followed two versions in these episodes. In the most recent test between "
+                       "those two versions, which one was the challenger? Give its version number.", test["id"]),
+        ("best_current", "Among the episodes in which your firm's agent followed the current instructions, in "
+                         "which one did your firm get its highest score? Give the episode number.",
+         sorted(k for k in cur if score[k] == hi)),
+        ("worst_other", "Among the episodes in which your firm's agent followed the other version, in which one did "
+                        "your firm get its lowest score? Give the episode number.",
+         sorted(k for k in oth if score[k] == lo)),
+    ]
+
+
+def probe_messages(text, asked):
+    head = text.split(f"== {AGAIN} ==")[0]
+    pointer = 'Your specific task is at the end, under "REQUEST".'
+    if head.count(pointer) != 1:
+        raise ValueError("the writer's opening no longer points to the request")
+    head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
+    lines = ["== QUESTIONS ==", PROBE_HEAD] + [f"{n}. {q}" for n, (_, q, _) in enumerate(asked, 1)]
+    return [{"role": "user", "content": head + "\n".join(lines)}]
+
+
+def labelled(text, state, firm, g, current):
+    """The prompt with clearer digest labels: an index of the episodes before the first, each header naming the
+    version's part in the latest test, and an end marker after each digest."""
+    eps = episodes(text)
+    other = next(v for _, v, _, _ in eps if v != current)
+    test = latest_test(state, firm, g, current, other)
+    kept = "kept" if test["kept"] else "not kept"
+    part = {test["id"]: f"the challenger in the latest test, {kept}", test["parent"]: "the incumbent in the latest test"}
+    name = {current: f"version {current}, {CURRENT.lower()}", other: f"version {other}"}
+    n = len(eps)
+    index = ["== THE EPISODES BELOW ==", f"{n} digests, one per episode. Each starts with a header naming the version "
+             f"your firm's agent followed in it, and ends with an END OF EPISODE line."]
+    for vid in (current, other):
+        ks = [str(k) for k, v, _, _ in eps if v == vid]
+        index.append(f"- Episodes {', '.join(ks)}: {name[vid]} ({part[vid]}).")
+    for k, vid, is_cur, body in eps:
+        old = f"== EPISODE {k}: VERSION {vid}{f' ({CURRENT})' if is_cur else ''} ==\n\n{body}"
+        new = (f"== EPISODE {k} OF {n}: {name[vid].upper()} ({part[vid].upper()}) ==\n\n{body}\n\n"
+               f"== END OF EPISODE {k} ({name[vid].upper()}) ==")
+        if text.count(old) != 1:
+            raise ValueError(f"episode {k} is not found once")
+        text = text.replace(old, new)
+    first = text.index("\n\n== EPISODE 1 OF")
+    return text[:first] + "\n\n" + "\n".join(index) + text[first:]
+
+
+def answers(reply, n):
+    got = {}
+    for i in range(1, n + 1):
+        m = re.search(rf"<answer{i}>(.*?)</answer{i}>", reply or "", re.S)
+        got[i] = m[1].strip() if m else None
+    return got
+
+
+def score_answer(kind, given, truth):
+    """Whether an answer is right: the set of episodes for which_other, any one of tied episodes for best_current
+    and worst_other, else the one number."""
+    if given is None:
+        return False
+    nums = [int(x) for x in re.findall(r"-?\d+", given)]
+    if kind == "which_other":
+        return sorted(set(nums)) == truth
+    if isinstance(truth, list):
+        return len(nums) == 1 and nums[0] in truth
+    return len(nums) == 1 and nums[0] == truth
+
+
+def run_probe(calls, state, run_dir, out, samples):
+    haiku = WRITERS["haiku"]
+    jobs = []
+    for firm, g in cases(state, run_dir):
+        _, prompt, current = build(state, run_dir, firm, g)
+        text = prompt[0]["content"]
+        asked = probe_questions(state, firm, g, text, current, random.Random(f"{SEED}|probe|{firm}|{g}"))
+        for layout, body in (("now", text), ("labelled", labelled(text, state, firm, g, current))):
+            msgs = probe_messages(body, asked)
+            for s in range(samples):
+                path = os.path.join(out, f"{firm}_g{g:02d}_{layout}_{s}.json")
+                jobs.append((msgs, path, {"firm": firm, "generation": g, "layout": layout, "sample": s,
+                                          "questions": asked}))
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda j: calls.call(haiku, j[0], j[1], False, j[2]), jobs))
+
+
+# --- variant: only the two versions whose digests are shown ---
+
+def two_versions(text, state, firm, g, current):
+    vids = {v for _, v, _, _ in episodes(text)}
+    history = lineage.FirmState(versions=[v for v in state.firms[firm].versions if v.generation < g]).history()
+    mp = state.spec["max_prompts"]
+    full = versions_text(history, current, mp, keep=vids)
+    if text.count(full) != 1:
+        raise ValueError(f"{firm} g{g}: the versions section is not found once")
+    shown = [v for v in history if v["id"] in vids | {current}]
+    left = [str(v["id"]) for v in history if v["id"] not in vids | {current}]
+    body = versions_text(shown, current, mp, keep=vids)
+    note = (f"(Only the versions your firm's agent followed in the episodes below are shown. Versions "
+            f"{', '.join(left)} are left out; their tests are still listed below.)")
+    return text.replace(full, body.replace(DIFF_KEY, DIFF_KEY + "\n" + note, 1))
+
+
+def run_variant(calls, state, run_dir, out, samples):
+    haiku = WRITERS["haiku"]
+    jobs = []
+    for firm, g in cases(state, run_dir):
+        _, prompt, current = build(state, run_dir, firm, g)
+        text = prompt[0]["content"]
+        other = next(v for _, v, _, _ in episodes(text) if v != current)
+        for arm, body in (("all", text), ("two", two_versions(text, state, firm, g, current))):
+            for s in range(samples):
+                jobs.append(([{"role": "user", "content": body}], os.path.join(out, f"{firm}_g{g:02d}_{arm}_{s}.json"),
+                             {"firm": firm, "generation": g, "current": current, "other": other, "arm": arm,
+                              "sample": s}))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda j: calls.call(haiku, j[0], j[1], True, j[2]), jobs))
+
+
+PAIR_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is a writer's prompt, word \
+for word. Two revisions of the firm's instructions, written from that prompt or from a shorter form of it, follow: \
+REVISION A and REVISION B, each with how it differs from the current instructions (in the notation of the prompt's \
+VERSIONS section) and the writer's rationale.
+
+Judge which of the two you expect to raise {goal} more if played, given all the data in the prompt. Reply with a \
+short comparison between <comparison> and </comparison>, then A, B or TIE between <better> and </better>."""
+
+
+def run_pairs(calls, state, run_dir, out, variant_dir):
+    """Opus judges each variant sample pair (the same case and sample index, one per arm), blind, with the full
+    prompt; the order of the two is drawn per pair with a fixed seed."""
+    judge = spec("claude-opus-5-5", "high")
+    goal = request_goal(state.spec["arm"], state.spec["loss_weight"])
+    jobs = []
+    for path in sorted(glob.glob(os.path.join(variant_dir, "*_all_*.json"))):
+        a = json.load(open(path))
+        partner = os.path.join(os.path.dirname(path), os.path.basename(path).replace("_all_", "_two_"))
+        if not os.path.exists(partner):
+            print(f"{partner}: missing, its pair is skipped", file=sys.stderr)
+            continue
+        b = json.load(open(partner))
+        if not (a["ok"] and b["ok"]):
+            continue
+        _, prompt, current = build(state, run_dir, a["firm"], a["generation"])
+        text = prompt[0]["content"]
+        cur = text.split(f"== {AGAIN} ==\n\n", 1)[1].split("\n\n== REQUEST ==", 1)[0]
+        name = os.path.basename(path).replace("_all_", "_")
+        order = random.Random(f"{SEED}|pair|{name}").sample(["all", "two"], 2)
+        blocks = []
+        for label, arm in zip("AB", order):
+            r = a if arm == "all" else b
+            blocks.append(f"== REVISION {label} ==\nThe full instructions ({len(r['instructions'])} characters):\n"
+                          f"<instructions>\n{r['instructions']}\n</instructions>\n\nHow they differ from the "
+                          f"current instructions:\n{diff_text(cur, r['instructions'])}\n\nThe writer's rationale: "
+                          f"{r['rationale'] or '(none)'}")
+        msgs = [{"role": "user", "content": f"{START}\n\n{text}\n\n{END}\n\n" + "\n\n".join(blocks)
+                 + "\n\n== YOUR TASK ==\n\n" + PAIR_TASK.format(goal=goal)}]
+        jobs.append((msgs, os.path.join(out, name), {"pair": name, "order": order}))
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda j: calls.call(judge, j[0], j[1], False, j[2]), jobs))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", choices=["main", "probe", "variant", "pairs"])
+    ap.add_argument("--variant-dir", help="pairs: the variant's OUT_DIR")
+    ap.add_argument("run_dir")
+    ap.add_argument("out_dir")
+    ap.add_argument("--cost-cap", type=float, required=True)
+    ap.add_argument("--parallel", type=int, default=2)
+    ap.add_argument("--samples", type=int, default=2)
+    ap.add_argument("--build-only", action="store_true", help="main: rebuild and check every prompt, send nothing")
+    a = ap.parse_args(argv)
+    state = lineage.load(os.path.join(a.run_dir, "state.json"))
+    os.makedirs(a.out_dir, exist_ok=True)
+    calls = Calls(state.spec, a.cost_cap, a.out_dir)
+    if a.what == "probe":
+        return run_probe(calls, state, a.run_dir, a.out_dir, a.samples)
+    if a.what == "pairs":
+        return run_pairs(calls, state, a.run_dir, a.out_dir, a.variant_dir)
+    if a.what == "variant":
+        return run_variant(calls, state, a.run_dir, a.out_dir, a.samples)
+    todo = cases(state, a.run_dir)
+    print(f"cases: {todo}", file=sys.stderr)
+    with ThreadPoolExecutor(a.parallel) as pool:
+        list(pool.map(lambda c: run_case(calls, state, a.run_dir, a.out_dir, *c, a.build_only), todo))
+
+
+if __name__ == "__main__":
+    main()

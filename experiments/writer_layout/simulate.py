@@ -85,13 +85,14 @@ def fingerprint(msgs, writer):
     return hashlib.sha256(json.dumps([msgs, writer], sort_keys=True).encode()).hexdigest()
 
 
-def attempt(complete, msgs):
-    """The loop's revise on given messages: one call, and one retry on an unusable reply."""
+def attempt(complete, msgs, read=lambda text: text):
+    """The loop's revise on given messages: one call, and one retry on an unusable reply. read(text) is the part of a
+    reply the instructions are parsed from (the whole reply unless given)."""
     attempts = []
     for _ in range(2):
         reply = complete(msgs)
         text, reasoning = (reply.text, reply.reasoning) if isinstance(reply, models.Reply) else (reply, "")
-        instructions, rationale, why = parse(text, CAP)
+        instructions, rationale, why = parse(read(text or ""), CAP)
         attempts.append({"reply": text, "reasoning": reasoning, "why": why})
         if why is None:
             return {"ok": True, "instructions": instructions, "rationale": rationale, "attempts": attempts}

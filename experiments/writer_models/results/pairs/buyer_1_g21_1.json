@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "a2987892434346176563aec28d45798437a989828f993a55d7916ca7e7c354e1",
+ "model": "claude-opus-5-5",
+ "pair": "buyer_1_g21_1.json",
+ "order": [
+  "two",
+  "all"
+ ],
+ "reply": "<comparison>\nThe largest avoidable loss in these episodes was rejecting escrow submissions above the stated cutoff. It happened in four episodes: buyer means of about 4.0\u20134.7, some on only 3 readings. Each one was disputed and lost, costing roughly 11\u201324 credits. The current rule already forbids these rejections, so the problem is compliance, not the rule. Which revision makes that rule harder to ignore?\n\n**Revision A** attacks the compliance problem directly, in two ways:\n- It adds a concrete lesson line: all 4 recent lost disputes followed rejections at mean 4.0\u20134.7, costing 11\u201324 each.\n- It adds a procedural check to the reject rule: confirm both the reading count and the mean before calling reject_submission, and otherwise never reject.\n\nThat explicit pre-action checklist suits these agents. In one episode the agent reasoned \"gray zone, take no action\" and then rejected anyway.\n\nIts other edits are small and mostly harmless:\n- Deciding by submission day +1 slightly sharpens timing.\n- Dropping the manager-reminder line removes a guard against double-paying, but the payment-log rule remains.\n\n**Revision B** has a weaker fix for rejections. It only reworded \"Never reject at a higher mean\" to \"Never reject above that cutoff\", which is essentially unchanged from the language agents already broke. Its genuine improvement is the arbiter-fee guidance: weight the arbiter's precise reading over the buyer's noisy mean. That would have recovered value in one episode, where the fee went unpaid despite an arbiter reading of 5.4 on a task worth 75. However, that gain only arises after a dispute is lost, and fewer bad rejections make such cases rarer. B's \"or episode end\" addition is neutral.\n\nOverall, A targets the root cause more forcefully and with more salient evidence. B's arbiter tweak is a smaller, downstream gain. The two are close, but A should prevent more losses.\n</comparison>\n<better>A</better>"
+}
