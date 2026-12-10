@@ -686,3 +686,44 @@ def test_a_resume_sent_while_a_run_is_still_pausing_is_kept(tmp_path):
     w.tick()
     w.tick()
     assert w.run("a")["state"] == "running" and w.started("a") == 2
+
+
+def test_every_run_shares_the_vms_program_slots(tmp_path):
+    w = World(tmp_path, program_slots=12)
+    w.tick()
+    for name in ("a", "b"):
+        command = w.proc(name).command
+        assert command[command.index("--slots") + 1] == "12"
+        assert command[command.index("--slots-dir") + 1] == str(tmp_path / "state" / "slots")
+
+
+def test_a_copy_whose_only_errors_are_files_still_being_written_is_a_good_copy(tmp_path):
+    w = World(tmp_path)
+    (w.home / "repo" / "runs" / "learning").mkdir(parents=True)
+    growing = "ERROR: Source file size changed post-initiation.\nERROR: Source file size changed post-initiation."
+    w.sup.read_runs()
+    calls = []
+
+    def gcloud(args):
+        calls.append(args)
+        return (1, growing) if "runs/learning" in args[-1] else (0, "")
+
+    w.sup.gcloud = gcloud
+    assert w.sup.sync(wait=True) and w.sup.sync_info["last_error"] is None
+    assert all("--continue-on-error" in args for args in calls)  # the other files are copied all the same
+    w.sup.gcloud = lambda args: (1, growing + "\nERROR: 403 Forbidden") if "runs/learning" in args[-1] else (0, "")
+    assert not w.sup.sync(wait=True)
+    assert "runs/learning: ERROR: Source file size changed post-initiation. (and 2 more)" in w.sup.sync_info["last_error"]
+
+
+def test_the_last_copy_before_the_vm_powers_off_counts_a_growing_file_as_a_failure(tmp_path):
+    w = World(tmp_path)
+    (w.home / "repo" / "runs" / "learning").mkdir(parents=True)
+    # gcloud storage rsync --continue-on-error's own output, captured with gcloud 594 (2026-12-10)
+    real = "\n".join(["At file:///x/**, worker process 1 thread 2 listed 4...", "Copying file:///x/ep/log.jsonl to gs://b/ep/log.jsonl",
+                      "ERROR: Source file size changed post-initiation.", ".................", "Average throughput: 948.0B/s"])
+    errors = "\n".join(line for line in real.splitlines() if line.startswith("ERROR"))
+    w.sup.read_runs()
+    w.sup.gcloud = lambda args: (1, errors) if "runs/learning" in args[-1] else (0, "")
+    assert w.sup.sync(wait=True)
+    assert not w.sup.sync(wait=True, final=True)

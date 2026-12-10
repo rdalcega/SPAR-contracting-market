@@ -100,13 +100,24 @@ def _spawn(command, cwd, log):
 
 
 def _gcloud(args):
-    """Run gcloud; (exit status, last line of its error output)."""
+    """Run gcloud; (exit status, its ERROR lines, or else the last line of its error output)."""
     try:
         done = subprocess.run(["gcloud", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               timeout=3600)
     except (OSError, subprocess.SubprocessError) as e:
         return 1, f"{type(e).__name__}: {e}"
-    return done.returncode, (done.stderr.strip().splitlines() or [""])[-1][:300]
+    lines = done.stderr.strip().splitlines()
+    errors = [line for line in lines if line.startswith("ERROR")]
+    return done.returncode, "\n".join(errors) if errors else (lines or [""])[-1][:300]
+
+
+def _still_growing(error):
+    """Whether every error of a copy is a file that grew while it was uploaded: an episode still writing its log, copied
+    by a later copy. gcloud storage rsync --continue-on-error copies the other files, exits 1 and prints one line per
+    such file, "ERROR: Source file size changed post-initiation." (seen with gcloud 594, 2026-12-10); a failure with no
+    ERROR line is not this. The copies before the VM stops are strict (sync(final=True))."""
+    lines = [line for line in error.splitlines() if line.strip()]
+    return bool(lines) and all("size changed" in line for line in lines)
 
 
 def _kill(proc):
@@ -225,6 +236,8 @@ class Supervisor:
         self._write_parallel(name)
         command = [sys.executable, "-m", "cloud.run", spec_path, "--parallel-file",
                    os.path.join(self.p.parallel, name), "--outcome", outcome]
+        if self.s.get("program_slots"):  # shared by every run: slot files in state/slots (.lock: never copied)
+            command += ["--slots", str(self.s["program_slots"]), "--slots-dir", os.path.join(self.p.state, "slots")]
         self.procs[name] = self.spawn(command, self.p.repo, os.path.join(self.p.logs, f"{name}.log"))
         r.update(state="running", started_at=now, since=now, next_start=None, spec_hash=_hash(self.specs[name]))
         self.note(name, f"started ({r['parallel']} episodes at once)")
@@ -489,29 +502,30 @@ class Supervisor:
             self.jobs[key] = threading.Thread(target=work, name=key, daemon=True)
             self.jobs[key].start()
 
-    def _sync_work(self):
+    def _sync_work(self, final=False):
         folders = sorted({os.path.normpath(s["out"]) for s in list(self.specs.values())}) + ["state"]
         errors = []
         for rel in folders:  # one folder failing does not keep the others from the bucket
             src = os.path.join(self.p.repo, rel) if rel != "state" else self.p.state
             if not os.path.isdir(src):
                 continue
-            code, err = self.gcloud(["storage", "rsync", "--recursive", r"--exclude=.*\.(lock|tmp)$", src,
-                                     f"gs://{self.bucket}/{rel.lstrip('/')}"])
-            if code:
-                errors.append(f"{rel}: {err}")
+            code, err = self.gcloud(["storage", "rsync", "--recursive", "--continue-on-error",
+                                     r"--exclude=.*\.(lock|tmp)$", src, f"gs://{self.bucket}/{rel.lstrip('/')}"])
+            if code and (final or not _still_growing(err)):
+                lines = err.splitlines() or [""]
+                errors.append(f"{rel}: {lines[0][:300]}" + (f" (and {len(lines) - 1} more)" if len(lines) > 1 else ""))
         if errors:
             self.sync_info["last_error"] = f"{_iso(self.clock())} " + "; ".join(errors)
             return False
         self.sync_info.update(last_ok=_iso(self.clock()), last_error=None)
         return True
 
-    def sync(self, wait=False):
+    def sync(self, wait=False, final=False):
         if wait:
             job = self.jobs.get("sync")
             if job:
                 job.join()
-            return self._sync_work()
+            return self._sync_work(final)
         else:
             self._job("sync", self._sync_work)
 
@@ -544,7 +558,7 @@ class Supervisor:
             self._job("status", self._copy_status)
             self.next_status = now + self.s["status_every_s"]
             if data["all_done"] and not self.done_powered_off and not self.procs:
-                if not self.sync(wait=True):  # the VM stays on until the last records are in the bucket
+                if not self.sync(wait=True, final=True):  # the VM stays on until the last records are in the bucket
                     self.note(None, f"every run is done, but the last copy failed: {self.sync_info['last_error']}")
                     return
                 self.status()
@@ -578,7 +592,7 @@ class Supervisor:
                 r.update(state="waiting", next_start=self.clock())
         self.save()
         self.status()
-        self.sync(wait=True)
+        self.sync(wait=True, final=True)
         self._copy_status()
 
 

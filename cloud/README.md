@@ -18,7 +18,7 @@ Storage bucket. An Opus monitor on an operator's computer watches and operates i
 - `/srv/spar/state`: `status.json`, `supervisor.json`, `runs.yaml`, `logs/<run>.log`, `logs/supervisor.log`.
 - In the bucket: `status.json` (every minute), `runs/...` and `state/...` (every 10 minutes and at each generation's end), `code/<sha>.bundle`.
 
-Programs run in the Linux sandbox of `market/sandbox.py`: Landlock plus seccomp, applied by the interpreter itself. It needs Landlock ABI 3 or later (Ubuntu 24.04 has 4). On a host where it cannot isolate programs, a run stops with an error at its first episodes (state `stopped`).
+At most `program_slots` (12) agents' programs run at once across every run, each on a whole core, so a busy VM never pushes one past its wall-time limit (`cloud/run.py`, HostSlots). Programs run in the Linux sandbox of `market/sandbox.py`: Landlock plus seccomp, applied by the interpreter itself. It needs Landlock ABI 3 or later (Ubuntu 24.04 has 4). On a host where it cannot isolate programs, a run stops with an error at its first episodes (state `stopped`).
 
 ## Launch
 

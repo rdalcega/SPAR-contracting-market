@@ -164,3 +164,40 @@ def test_a_spent_cap_exits_with_its_own_status(tmp_path):
     (tmp_path / "out" / "r").mkdir(parents=True)
     (tmp_path / "out" / "r" / "spend.json").write_text(json.dumps({"dollars": 5.0, "unknown_cost_replies": 0}))
     assert cloud_run.main([path, *args]) == EXIT["cost_cap"]
+
+
+def test_host_slots_let_at_most_n_programs_run_at_once(tmp_path):
+    slots = cloud_run.HostSlots(str(tmp_path / "slots"), 2, poll_s=0.01)
+    inside, most, lock, release = [0], [0], threading.Lock(), threading.Event()
+
+    def program(code, compute):
+        with lock:
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+        release.wait()
+        with lock:
+            inside[0] -= 1
+        return f"ran {code}"
+
+    run = slots.wrap(program)
+    results = []
+    threads = [threading.Thread(target=lambda i=i: results.append(run(str(i), {}))) for i in range(5)]
+    for t in threads:
+        t.start()
+    time.sleep(0.2)
+    assert inside[0] == 2
+    release.set()
+    for t in threads:
+        t.join()
+    assert most[0] == 2 and sorted(results) == [f"ran {i}" for i in range(5)]
+
+
+def test_a_program_that_fails_gives_its_slot_back(tmp_path):
+    slots = cloud_run.HostSlots(str(tmp_path / "slots"), 1, poll_s=0.01)
+
+    def failing(code, compute):
+        raise RuntimeError("no")
+
+    with pytest.raises(RuntimeError):
+        slots.wrap(failing)("x", {})
+    assert slots.wrap(lambda code, compute: "ok")("x", {}) == "ok"

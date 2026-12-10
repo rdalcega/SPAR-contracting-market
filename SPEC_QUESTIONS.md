@@ -1475,4 +1475,4 @@ GPT review of the design. Q30 is of the same family.
   (`market/sandbox.py`, `_CPU_SLACK_S`), ten times the largest gap measured. The limit is what stopped it, and the
   rule's purpose, telling a limit from a SIGXCPU the program sent itself, holds: a self-sent one within 0.1 s of the
   limit is the only case read differently. macOS keeps the exact comparison.
-- Open: the user decides.
+- Decided (2026-12-10, by the user): accepted.

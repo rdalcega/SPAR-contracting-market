@@ -27,3 +27,6 @@ supervisor:
   parallel_floor: 2  # a 429 pause halves a run's episodes at once, not below this
   ramp_after_min: 60  # raise them again (doubling) after this long without a 429 pause, and at most this often
   stop_grace_s: 300  # how long a run may take to pause after SIGTERM before it is killed
+  # Agents' programs running at once on the VM, across every run (cloud/run.py HostSlots): each gets a whole core, so
+  # host load never stretches one past its wall-time limit. 12 of 16 vCPU leaves 4 for the runs' own processes.
+  program_slots: 12
