@@ -141,10 +141,11 @@ class Supervisor:
                 os.remove(path)
                 self.note(None, f"dropped {command}: it was for the VM stop before this boot")
         for name, r in self.runs.items():  # their processes went with the last supervisor
-            if r["state"] == "held" and r.pop("resume_on_boot", False):
-                r.update(state="waiting", next_start=self._stagger(self.clock()), since=self.clock())
-            elif r["state"] in ("running", "stopping"):
+            if r["state"] in ("running", "stopping"):
                 self.orphaned(name)
+            if r["state"] == "held" and r.pop("resume_on_boot", False):  # held by a VM stop, concluded or not
+                r.update(state="waiting", next_start=self._stagger(self.clock()), since=self.clock())
+                self.note(name, f"held for the VM stop: resumes at {_iso(r['next_start'])}")
         self.next_sync = self.next_status = 0
 
     # -- the runs file and each run's record
@@ -271,6 +272,8 @@ class Supervisor:
         error = found.get("error") or (f"exit status {code}" if kind != "done" else None)
         r.update(last_outcome=kind, last_error=error, since=now)
         self._next_state(name, r, kind, error, now)
+        if r["state"] != "held":  # it ended some other way (a cap, a person needed): no VM stop's pause to undo
+            r.pop("resume_on_boot", None)
         if r.pop("removed", False):  # dropped from the runs file while it ran: never started again from here
             if r["state"] == "waiting":
                 r.update(state="held", next_start=None)
@@ -351,6 +354,14 @@ class Supervisor:
                 elif r["state"] == "held" and not reboot:
                     r.pop("resume_on_boot", None)  # an operator's own pause: still held after a reboot
             elif cmd in ("resume", "restart"):
+                if value == "reboot":  # undo a VM stop's pause only: runs an operator held stay held
+                    if not r.get("resume_on_boot") or r["state"] not in ("held", "stopping"):
+                        continue
+                    if r["state"] == "stopping":
+                        r.pop("resume_on_boot")
+                        r["after_stop"] = "restart"
+                        self.note(name, "the VM stop was called off: resumes once it has paused")
+                        continue
                 if cmd == "restart" and r["state"] == "running":
                     self.stop(name, "restart")
                 elif r["state"] in RESUMABLE:
@@ -591,6 +602,11 @@ def hand_over(cfg, runs_path):
     if len(set(names)) != len(names):
         raise ValueError("two specs share a name")
     for spec in specs:
+        for key in ("name", "out"):  # every path of the run (and the supervisor's records) is built from these
+            if not isinstance(spec.get(key), str) or not spec[key].strip():
+                raise ValueError(f"a spec needs {key!r}: {spec.get('name', spec)}")
+        if "/" in spec["name"] or spec["name"].startswith("."):
+            raise ValueError(f"a run's name must be a plain folder name, not {spec['name']!r}")
         check_spec(spec)
     p = Paths(cfg["supervisor"]["home"])
     p.make()

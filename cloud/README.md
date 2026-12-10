@@ -24,7 +24,7 @@ Programs run in the Linux sandbox of `market/sandbox.py`: Landlock plus seccomp,
 
 Every command runs from the repo on an operator's computer, as `uv run python -m cloud.ctl ...`.
 
-1. **Access.** The operator needs Owner on the project (or the admin grants what `setup` does). Then `setup --dry-run`, then `setup`. The VM's first boot (its startup script) takes a few minutes; `deploy` refuses until it has finished.
+1. **Access.** Owner is not needed. `setup` needs Project IAM Admin, Storage Admin, Compute Security Admin, Service Account Creator and User, and the right to create VMs. It turns on only the APIs that are off, so the right to turn on APIs is needed only when one is. A grant that is refused (a right to grant limited to some roles, or none on the service account) is reported and setup goes on; skip it if the operator already holds those permissions, otherwise ask an admin. Then `setup --dry-run`, then `setup`. The VM's first boot (its startup script) takes a few minutes; `deploy` refuses until it has finished.
 2. **Deploy.** Commit first: only committed code is deployed. `deploy` installs HEAD and starts the supervisor.
 3. **Sandbox on Linux, free.** Before any run: `ssh -- sudo -u spar -H bash -c 'cd /srv/spar/repo && .venv/bin/python -m pytest -q tests/test_sandbox.py tests/test_sandbox_linux.py tests/blind/test_sandbox_blind.py'`. Every test must pass.
 4. **Smoke run, free.** `start configs/learning/smoke_mock.yaml`, then `status`. While it runs, `pause smoke_compete`, see it `held`, `resume smoke_compete`. Check that both runs finish and that the records reach the bucket (`fetch`). The VM then powers itself off: `vm-start` before the next stage.

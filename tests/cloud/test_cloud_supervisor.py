@@ -623,3 +623,55 @@ def test_hand_over_checks_every_spec_before_giving_the_file_to_the_service(tmp_p
     runs.write_text(yaml.safe_dump([good]))
     assert supervisor.hand_over(cfg, str(runs)) == ["a"]
     assert yaml.safe_load((tmp_path / "state" / "runs.yaml").read_text()) == [good]
+
+
+def test_a_run_whose_vm_stop_pause_ended_but_was_not_recorded_still_resumes_on_boot(tmp_path):
+    w = World(tmp_path)
+    w.tick()
+    w.ctl("pause", "all", "reboot")
+    (w.home / "state" / "outcome" / "a.json").write_text(json.dumps({"outcome": "operator", "error": "paused"}))
+    w.sup = w.new()  # a paused and said so; the VM went down before the supervisor recorded it
+    w.tick()
+    w.tick(3 * MIN)
+    assert w.started("a") == 2 and w.started("b") == 2
+
+
+def test_resume_all_reboot_calls_off_a_vm_stop_pause_and_leaves_operator_holds(tmp_path):
+    w = World(tmp_path)
+    w.tick()
+    w.ctl("pause", "a")
+    w.end("a", 7, "operator", "paused")
+    w.tick()
+    w.ctl("pause", "all", "reboot")  # b is pausing for a VM stop that then fails
+    w.ctl("resume", "all", "reboot")
+    w.end("b", 7, "operator", "paused")
+    w.tick()
+    w.tick()
+    assert w.run("a")["state"] == "held" and w.started("a") == 1
+    assert w.started("b") == 2
+
+
+def test_hand_over_refuses_a_spec_the_supervisor_cannot_place(tmp_path):
+    cfg = {"supervisor": {"home": str(tmp_path)}}
+    market = {"models": {"buyers": {"provider": "mock"}, "managers": {"provider": "mock"}}}
+    runs = tmp_path / "runs.yaml"
+    runs.write_text(yaml.safe_dump([{"name": "a", "arm": "compete", "market": market}]))
+    with pytest.raises(ValueError, match="needs 'out'"):
+        supervisor.hand_over(cfg, str(runs))
+    runs.write_text(yaml.safe_dump([{"name": "x/a", "arm": "compete", "market": market, "out": "o"}]))
+    with pytest.raises(ValueError, match="plain folder name"):
+        supervisor.hand_over(cfg, str(runs))
+    assert not (tmp_path / "state" / "runs.yaml").exists()
+
+
+def test_a_run_that_needs_a_person_while_a_vm_stop_is_pending_is_not_resumed_when_the_stop_is_called_off(tmp_path):
+    w = World(tmp_path)
+    w.tick()
+    w.ctl("pause", "all", "reboot")
+    w.end("a", 4, "needs_person", "HTTP 403")  # a stopped for a person before it could pause
+    w.end("b", 7, "operator", "paused")
+    w.tick()
+    w.ctl("resume", "all", "reboot")
+    w.tick()
+    assert w.run("a")["state"] == "needs_person" and w.started("a") == 1
+    assert w.started("b") == 2

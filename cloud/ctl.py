@@ -33,7 +33,7 @@ REPO = os.path.dirname(HERE)
 CONFIG = os.path.join(HERE, "config.yaml")
 APIS = ["compute.googleapis.com", "iap.googleapis.com", "storage.googleapis.com", "aiplatform.googleapis.com",
         "cloudquotas.googleapis.com", "oslogin.googleapis.com"]
-SA_PROJECT_ROLES = ["roles/aiplatform.user", "roles/logging.logWriter", "roles/monitoring.metricWriter"]
+SA_PROJECT_ROLES = ["roles/aiplatform.user", "roles/logging.logWriter"]
 IAP_RANGE = "35.235.240.0/20"  # where IAP's TCP forwarding comes from
 FIREWALL = "spar-allow-iap-ssh"
 TAG = "spar-runner"
@@ -105,10 +105,26 @@ def _retrying(g, args, tries=6, sleep=time.sleep):
         sleep(10)
 
 
+def _grant(g, command, member, role, where):
+    """Grant `role` to `member`; when it is refused, say what is missing and go on."""
+    done = g.run([*command, f"--member={member}", f"--role={role}", "--format=none"], check=False)
+    if done.returncode:
+        reason = done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "refused"
+        print(f"operator {member}: could not grant {role} on {where} ({reason}). Skip this if they hold its "
+              "permissions already (through another role or on the project), otherwise ask an admin.")
+
+
 def setup(g):
     cfg, vm, email = g.cfg, g.cfg["vm"], sa_email(g.cfg)
-    print("APIs: enabling")
-    g.run(["services", "enable", *APIS])
+    # Only what is off: turning on an API takes serviceusage.services.enable, which an operator may not hold.
+    enabled = set(g.run(["services", "list", "--enabled", "--format=value(config.name)"], capture=True,
+                        changes=False).stdout.split())
+    missing = [api for api in APIS if api not in enabled]
+    if missing:
+        print(f"APIs: enabling {', '.join(missing)}")
+        g.run(["services", "enable", *missing])
+    else:
+        print("APIs: all enabled")
     g.ensure(f"service account {email}", ["iam", "service-accounts", "describe", email],
              ["iam", "service-accounts", "create", cfg["service_account"], "--display-name=SPAR experiment VM"])
     for role in SA_PROJECT_ROLES:
@@ -131,20 +147,21 @@ def setup(g):
               f"--tags={TAG}", "--metadata=enable-oslogin=TRUE",
               f"--metadata-from-file=startup-script={os.path.join(HERE, 'startup.sh')}"])
     # What every ctl command needs: read the records and status, upload code bundles (deploy), SSH through IAP with
-    # sudo, find the VM (compute.viewer: gcloud compute ssh looks up the project), and stop, start and resize it.
+    # sudo, find the VM (compute.viewer: gcloud compute ssh looks up the project), stop, start and resize it, and act
+    # as the VM's service account (vm-start, vm-resize). An operator who runs setup may hold the right to grant only
+    # some roles (an IAM condition): a refused grant is reported and setup goes on.
     for member in cfg.get("operators", []):
         print(f"operator {member}: granting access")
         for role in ("roles/storage.objectViewer", "roles/storage.objectCreator"):
-            g.run(["storage", "buckets", "add-iam-policy-binding", bucket, f"--member={member}", f"--role={role}",
-                   "--format=none"])
+            _grant(g, ["storage", "buckets", "add-iam-policy-binding", bucket], member, role, f"bucket {bucket}")
         for role in ("roles/iap.tunnelResourceAccessor", "roles/compute.viewer"):
-            g.run(["projects", "add-iam-policy-binding", cfg["project"], f"--member={member}", f"--role={role}",
-                   "--condition=None", "--format=none"])
+            _grant(g, ["projects", "add-iam-policy-binding", cfg["project"], "--condition=None"], member, role,
+                   f"project {cfg['project']}")
         for role in ("roles/compute.osAdminLogin", "roles/compute.instanceAdmin.v1"):
-            g.run(["compute", "instances", "add-iam-policy-binding", vm["name"], f"--zone={cfg['zone']}",
-                   f"--member={member}", f"--role={role}", "--format=none"])
-        g.run(["iam", "service-accounts", "add-iam-policy-binding", email, f"--member={member}",
-               "--role=roles/iam.serviceAccountUser", "--format=none"])
+            _grant(g, ["compute", "instances", "add-iam-policy-binding", vm["name"], f"--zone={cfg['zone']}"],
+                   member, role, f"VM {vm['name']}")
+        _grant(g, ["iam", "service-accounts", "add-iam-policy-binding", email], member,
+               "roles/iam.serviceAccountUser", f"service account {email}")
     print("setup done. The VM's startup script takes a few minutes on first boot; then: "
           "uv run python -m cloud.ctl deploy")
 
@@ -248,7 +265,11 @@ def vm_stop(g, wait_s=900, sleep=time.sleep):
         if not busy:
             break
         print(f"waiting for {', '.join(busy)} to pause")
-    g.run(["compute", "instances", "stop", g.cfg["vm"]["name"], f"--zone={g.cfg['zone']}"])
+    stopped = g.run(["compute", "instances", "stop", g.cfg["vm"]["name"], f"--zone={g.cfg['zone']}"], check=False)
+    if stopped.returncode:
+        if not asked.returncode:  # the runs were paused for this stop: let them go on
+            g.ssh(as_spar(f"{VM_PYTHON} -m cloud.supervisor ctl {VM_CONFIG} resume all reboot"), check=False)
+        raise SystemExit(f"could not stop the VM; the runs paused for it were resumed:\n{stopped.stderr.strip()}")
 
 
 def main(argv=None):
@@ -308,8 +329,10 @@ def main(argv=None):
         g.run([*vm, "start", *where])
     elif args.what == "vm-resize":
         vm_stop(g)
-        g.run([*vm, "set-machine-type", *where, f"--machine-type={args.machine_type}"])
-        g.run([*vm, "start", *where])
+        try:  # a refused type (quota, a typo) must not leave the VM off: start it either way
+            g.run([*vm, "set-machine-type", *where, f"--machine-type={args.machine_type}"])
+        finally:
+            g.run([*vm, "start", *where])
     elif args.what == "ssh":
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
         g.ssh(shlex.join(command) if command else None)

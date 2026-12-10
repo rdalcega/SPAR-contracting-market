@@ -11,11 +11,15 @@ CFG = ctl.load()
 class Recorder:
     """A fake gcloud: describe commands succeed when `existing` says so; every command is recorded."""
 
-    def __init__(self, existing):
-        self.existing, self.calls = existing, []
+    def __init__(self, existing, enabled=(), refuse=None):
+        self.existing, self.enabled, self.refuse, self.calls = existing, enabled, refuse, []
 
     def __call__(self, command, **kwargs):
         self.calls.append(command)
+        if "services" in command and "list" in command:
+            return subprocess.CompletedProcess(command, 0, "\n".join(self.enabled), "")
+        if self.refuse and all(w in command for w in self.refuse):
+            return subprocess.CompletedProcess(command, 1, "", "ERROR: (gcloud) PERMISSION_DENIED")
         failed = "describe" in command and not self.existing
         return subprocess.CompletedProcess(command, 1 if failed else 0, "", "")
 
@@ -47,10 +51,35 @@ def test_setup_run_again_creates_nothing():
     assert not [c for c in fake.calls if "create" in c]
 
 
+def test_setup_turns_on_only_the_apis_that_are_off():
+    fake = Recorder(existing=True, enabled=ctl.APIS)
+    ctl.setup(ctl.Gcloud(CFG, runner=fake))
+    assert not fake.made("services", "enable")
+    fake = Recorder(existing=True, enabled=ctl.APIS[1:])
+    ctl.setup(ctl.Gcloud(CFG, runner=fake))
+    assert [c[:4] for c in fake.made("services", "enable")] == [["gcloud", "services", "enable", ctl.APIS[0]]]
+
+
+def test_setup_goes_on_when_the_grant_on_the_service_account_is_refused(capsys):
+    fake = Recorder(existing=True, enabled=ctl.APIS, refuse=("service-accounts", "add-iam-policy-binding"))
+    ctl.setup(ctl.Gcloud(CFG, runner=fake))
+    out = capsys.readouterr().out
+    assert "could not grant roles/iam.serviceAccountUser" in out and "PERMISSION_DENIED" in out
+    assert "setup done" in out
+
+
+def test_setup_goes_on_when_a_role_on_the_project_is_not_one_the_operator_may_grant(capsys):
+    fake = Recorder(existing=True, enabled=ctl.APIS, refuse=("projects", "--role=roles/compute.viewer"))
+    ctl.setup(ctl.Gcloud(CFG, runner=fake))
+    out = capsys.readouterr().out
+    assert "could not grant roles/compute.viewer on project" in out and "setup done" in out
+    assert fake.made("compute", "instances", "add-iam-policy-binding", "--role=roles/compute.osAdminLogin")
+
+
 def test_a_dry_run_changes_nothing(capsys):
     fake = Recorder(existing=False)
     ctl.setup(ctl.Gcloud(CFG, dry_run=True, runner=fake))
-    assert all("describe" in c for c in fake.calls)
+    assert all("describe" in c or c[1:3] == ["services", "list"] for c in fake.calls)
     assert "would run: gcloud compute instances create" in capsys.readouterr().out
 
 
@@ -91,3 +120,41 @@ def test_vm_stop_stops_a_vm_it_cannot_reach_over_ssh():
     g = ctl.Gcloud(ctl.load(), runner=runner)
     ctl.vm_stop(g, sleep=lambda s: None)
     assert any(c[1:4] == ["compute", "instances", "stop"] for c in calls)
+
+
+def test_a_vm_that_cannot_be_stopped_gets_its_runs_back():
+    calls = []
+
+    def runner(command, **kw):
+        calls.append(command)
+        if command[1:4] == ["compute", "instances", "stop"]:
+            return subprocess.CompletedProcess(command, 1, "", "ERROR: PERMISSION_DENIED")
+        if command[1:3] == ["storage", "cat"]:
+            return subprocess.CompletedProcess(command, 0, '{"runs": {}, "heartbeat_epoch": %f}' % time.time(), "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    g = ctl.Gcloud(ctl.load(), runner=runner)
+    try:
+        ctl.vm_stop(g, sleep=lambda s: None)
+        raise AssertionError("vm_stop went on after a refused stop")
+    except SystemExit as e:
+        assert "could not stop the VM" in str(e) and "PERMISSION_DENIED" in str(e)
+    assert any("resume all reboot" in " ".join(c) for c in calls if c[1:3] == ["compute", "ssh"])
+
+
+def test_a_refused_resize_starts_the_vm_again(monkeypatch):
+    calls = []
+
+    def runner(command, **kw):
+        calls.append(command)
+        code = 1 if "set-machine-type" in command else 0
+        return subprocess.CompletedProcess(command, code, "", "quota exceeded" if code else "")
+
+    real = ctl.Gcloud
+    monkeypatch.setattr(ctl, "Gcloud", lambda cfg, dry_run=False: real(cfg, dry_run, runner=runner))
+    monkeypatch.setattr(ctl, "vm_stop", lambda g: None)
+    try:
+        ctl.main(["vm-resize", "n2-standard-32"])
+    except SystemExit:
+        pass
+    assert calls[-1][1:4] == ["compute", "instances", "start"]
