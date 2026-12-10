@@ -901,3 +901,48 @@ def test_a_retry_after_instructions_over_the_cap_names_a_target_with_room_to_spa
     assert "3056 characters, 56 over the 3000-character limit" in retry and "about 2700 characters" in retry
     assert writer.retry_message("no tags", "no <instructions> block") == writer.RETRY.format(
         why="no <instructions> block", cap=writer.CAP)
+
+
+def _replies(lengths):
+    """A writer whose replies have instructions of these lengths, in turn."""
+    sent = []
+
+    def complete(msgs):
+        sent.append(msgs)
+        return "<instructions>" + "x" * lengths[len(sent) - 1] + "</instructions><rationale>r</rationale>"
+    return complete, sent
+
+
+VERSIONS = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": None, "kept": None, "mean": None,
+             "se": None, "seeds": 0}]
+
+
+def test_after_the_last_retry_the_shortest_reply_a_little_over_the_cap_is_used():
+    complete, sent = _replies([3180, 3092, 3119])  # pilot8r_compete g09 manager_0 ended 3180, 3092, 3019
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="manager", retries=2)
+    assert len(sent) == 3  # every retry is still asked for first
+    assert result.ok and result.over_cap == 3092 and len(result.instructions) == 3092
+    assert len(result.attempts) == 3 and all(a["why"] for a in result.attempts)
+
+
+def test_a_reply_that_fits_on_a_retry_is_used_as_before_and_one_far_over_the_cap_never():
+    complete, _ = _replies([3100, 2900])
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2)
+    assert result.ok and result.over_cap is None and len(result.instructions) == 2900
+    ceiling = int(writer.CAP * (1 + writer.OVER_CAP_SHARE))
+    complete, _ = _replies([ceiling + 1] * 3)
+    assert not revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).ok
+    complete, _ = _replies([ceiling + 1, ceiling + 9, ceiling])
+    assert revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).over_cap == ceiling
+
+
+def test_a_run_records_a_revision_used_over_the_cap_and_plays_it(tmp_path):
+    def factory(firm, g, trk):
+        return lambda msgs: "<instructions>" + "y" * 3040 + "</instructions><rationale>r</rationale>"
+    state = run_loop(spec(tmp_path), writer_factory=factory)
+    assert all(len(fs.versions) == 2 and len(fs.versions[1].text) == 3040 for fs in state.firms.values())
+    written = [e for e in state.log if e["step"] == "written"][0]
+    assert written["writer_failures"] == {}
+    assert (tmp_path / "r" / "ALERTS.txt").read_text().count("used a revision of 3040 characters") == 5
+    record = yaml.safe_load((tmp_path / "r" / "g01" / "writer" / "buyer_0.yaml").read_text())
+    assert record["ok"] and record["over_cap"] == 3040 and len(record["attempts"]) == 3

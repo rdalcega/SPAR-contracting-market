@@ -72,6 +72,13 @@ RETRY_LONG = ("Your reply could not be used: the instructions are {n} characters
               "rationale between <rationale> and </rationale>.")
 
 
+# A last resort, not a larger cap: when every retry is still unusable, the shortest reply at most this share over
+# the cap is used rather than none. The writers that never fit ended 0.6% to 2.7% over (pilot8r_compete,
+# generations 2, 6, 9 and 10), each costing its firm a generation. The request still asks for under the cap and the
+# retries for about TARGET_SHARE of it, so writers keep aiming under.
+OVER_CAP_SHARE = 0.05
+
+
 def retry_message(text, why, cap=CAP):
     """The message after an unusable reply: with a target length when the instructions were over the cap."""
     n = _length(text)
@@ -212,6 +219,7 @@ class Revision:
     instructions: str | None  # None: no usable revision
     rationale: str
     attempts: list = field(default_factory=list)  # [{messages, reply, reasoning, why}]
+    over_cap: int | None = None  # the length used when every attempt was over the cap (OVER_CAP_SHARE), else None
 
     @property
     def ok(self):
@@ -221,7 +229,8 @@ class Revision:
 def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT,
            context_tokens=None, reply_tokens=0, max_prompts=MAX_PROMPTS, *, role):
     """complete(messages) -> the reply's text, or a models.Reply (whose reasoning the attempt then keeps). One
-    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. With
+    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. When none is
+    usable, the shortest reply at most OVER_CAP_SHARE over the cap is used (`over_cap` gives its length). With
     `context_tokens`, the prompt is checked first (check_prompt)."""
     msgs = messages(rules, versions, current, digests, cap, arm, loss_weight, max_prompts, role=role)
     attempts = []
@@ -242,6 +251,11 @@ def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm=
             return Revision(instructions, rationale, attempts)
         msgs = msgs + [{"role": "assistant", "content": text or ""},
                        {"role": "user", "content": retry_message(text, why, cap)}]
+    ceiling = int(cap * (1 + OVER_CAP_SHARE))
+    near = [(len(i), k, i, r) for k, a in enumerate(attempts) for i, r, _ in [parse(a["reply"], ceiling)] if i]
+    if near:  # every attempt failed; the shortest within the ceiling (any of them is over the cap) is used
+        n, _, instructions, rationale = min(near)
+        return Revision(instructions, rationale, attempts, over_cap=n)
     return Revision(None, "", attempts)
 
 

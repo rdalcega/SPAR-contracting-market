@@ -66,7 +66,7 @@ from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer, revise, rules_text
+from .writer import CAP, MAX_PROMPTS, OVER_CAP_SHARE, mock_writer, model_writer, resolve_writer, revise, rules_text
 
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
             "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
@@ -349,6 +349,9 @@ def _write(spec, state, g, writer_factory, tracker, save):
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
                         retries=spec["writer_retries"])
         _save_writer_record(spec, g, firm, fs.current, plan, result)
+        if result.over_cap:
+            _alert(spec, f"generation {g}: {firm_key(firm)} used a revision of {result.over_cap} characters, over "
+                         f"the {CAP} cap (within {OVER_CAP_SHARE:.0%}), after {spec['writer_retries']} retries")
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -384,7 +387,7 @@ def _save_writer_record(spec, g, firm, current, plan, result):
     digests_from = [{"version": vid, "current": vid == current, "episodes": folders} for vid, folders in plan]
     with open(os.path.join(folder, f"{firm_key(firm)}.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump({"digests_from": digests_from, "ok": result.ok, "instructions": result.instructions,
-                        "rationale": result.rationale, "attempts": result.attempts}, f, allow_unicode=True,
+                        "rationale": result.rationale, "over_cap": result.over_cap, "attempts": result.attempts}, f, allow_unicode=True,
                        sort_keys=False, width=120)
 
 
