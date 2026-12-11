@@ -136,3 +136,34 @@ Caveats:
 
 The proposals are clustered in `results/main_r2/ideas_clustered.md` (67 ideas, 12 new). My verdicts, checked by
 Codex, are in `results/main_r2/verdicts.md`. The writers' opinions of the judge are in `results/main_r2/opinions.md`.
+
+## Round 3: the 15 round-2 changes built, and the question aimed at small writers
+
+Writer prompt layout 2026-12-11 (commit f9c69f8) holds the 15 changes the user approved from round 2. `run.py main
+--focus small` ran the same 10 cases and models. The follow-up question asked only for changes that would help writers
+like Haiku 5.5 and DeepSeek V4.1 Flash, the loop's writer. It listed what earlier runs showed of them:
+- DeepSeek: the pilot 6 and pilot 8 rerun writer records, read without calling it;
+- Haiku: r70 and rounds 1 and 2.
+
+Results: `results/main_r3/` (notional cost $67).
+
+| | Haiku | Sonnet | Opus | Fable judge |
+|---|---|---|---|---|
+| Usable (after one retry) | 9/10 | 10/10 | 8/10 | 10/10 |
+| Over the cap on the first reply | 2 | 4 | 8 | 2 |
+| Judge's rank: 1st / 2nd / 3rd | 0 / 3 / 7 | 2 / 6 / 2 | 8 / 1 / 1 | - |
+| New lines: from the other shown version / an older version / new | 28 / 8 / 27 | 16 / 4 / 17 | 10 / 2 / 55 | 13 / 4 / 141 |
+
+- **Length.** Every unusable reply was over the limit. The three lost after the retry were 3063, 3020 and 3015
+  characters, so the per-paragraph lengths did not stop overshoots.
+- **Copying.** Haiku copied less from the other shown version: 28 lines against 35 in round 2, and no clear copy
+  (1 in round 2).
+
+Ideas: 56 distinct, 11 of them new (`results/main_r3/ideas_clustered.md`). My verdicts, audited by Codex, recommend 12
+changes (`results/main_r3/verdicts.md`); they await the user's approval:
+- four errors (E1-E4);
+- help with length: per-line lengths, and a retry message that says how much to cut (L1, L2), and, as a loop
+  decision, a second retry for length only (L3);
+- copying and resubmission (C1, C2, V1);
+- one map of the prompt (M1);
+- one table of the firm's contracts (T1).
