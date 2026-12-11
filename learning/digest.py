@@ -253,7 +253,7 @@ def _ledger(fd, anon, profits):
         if c.get("threshold") is not None:
             terms += f", threshold {_f(c.get('threshold'), 0)}"
         if c.get("setup_fee"):
-            terms += f", setup fee {_f(c.get('setup_fee'))}"
+            terms += f", setup fee {_f(c.get('setup_fee'))} paid by {'you' if fd.role == 'buyer' else 'the buyer'}"
         origin = ", ".join(x for x in (c.get("task"), c.get("post"), c.get("bid")) if x)
         attempt = f", attempt {c['attempt']}" if (c.get("attempt") or 1) > 1 else ""
         other = buyer if fd.role == "manager" else manager

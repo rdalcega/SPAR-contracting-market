@@ -44,6 +44,8 @@ class FirmState:
     candidate: int | None = None  # the version under test this generation
     rival: int | None = None  # after a test: the version of it that is not current now (None: no test last time)
     rival_pool: list = field(default_factory=list)  # the episode folders played with `rival` in that test
+    skipped: list = field(default_factory=list)  # [generation, why]: a generation it had no challenger in, and why
+    # (the writer's reply could not be used: why it could not; it was the same as the current instructions: None)
 
     def version(self, vid):
         return next(v for v in self.versions if v.id == vid)
@@ -99,7 +101,7 @@ class RunState:
 def _firm(d):
     return FirmState(current=d["current"], versions=[Version(**v) for v in d["versions"]], pool=d["pool"],
                      candidate=d.get("candidate"), rival=d.get("rival"),  # absent from states saved before
-                     rival_pool=d.get("rival_pool", []))
+                     rival_pool=d.get("rival_pool", []), skipped=d.get("skipped", []))
 
 
 def save(state, path):

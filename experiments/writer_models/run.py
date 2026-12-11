@@ -42,7 +42,7 @@ from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, DIFF_KEY, RETRY, diff_text, lineage_text, messages, model_writer,
+from learning.writer import (AGAIN, CAP, CURRENT, MAP_END, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
                             rules_text, versions_text)
 from market import models
 
@@ -75,7 +75,7 @@ evidence in the prompt (the market rules, the versions and their rationales, the
 digests), what it gets right, and what it gets wrong or leaves out. Then rank the three by how much you expect each \
 to raise {goal} if played, best first.
 2. Write the instruction set you judge best for this firm, given all the data in the prompt. You may build on any \
-revision or version, or on none. It must meet the writers' requirements: under {cap} characters, and no participant \
+revision or version, or on none. It must meet the writers' requirements: at most {cap} characters, and no participant \
 named (their IDs change every market).
 
 Reply with your comparison between <comparison> and </comparison>, the three labels ranked best first between \
@@ -329,7 +329,7 @@ def conversation(prompt, result):
     msgs = list(prompt)
     for a in result["attempts"][:-1]:
         msgs += [{"role": "assistant", "content": a["reply"] or ""},
-                 {"role": "user", "content": RETRY.format(why=a["why"], cap=CAP)}]
+                 {"role": "user", "content": retry_text(a["why"], a["reply"], CAP)}]
     return msgs + [{"role": "assistant", "content": result["attempts"][-1]["reply"] or ""}]
 
 
@@ -431,6 +431,9 @@ def probe_messages(text, asked):
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request")
     head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
+    if head.count(MAP_END) != 1:
+        raise ValueError("the writer's opening no longer lists the sections as before: update the questions' map")
+    head = head.replace(MAP_END, "; and QUESTIONS")
     lines = ["== QUESTIONS ==", PROBE_HEAD] + [f"{n}. {q}" for n, (_, q, _) in enumerate(asked, 1)]
     return [{"role": "user", "content": head + "\n".join(lines)}]
 

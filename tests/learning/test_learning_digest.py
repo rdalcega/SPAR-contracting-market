@@ -217,3 +217,17 @@ def test_each_received_result_says_how_many_days_after_its_due_day(episodes):
             assert f"result received day {s['receive_day']}{want}" in text, (folder, pid, cid)
             seen += 1
     assert seen
+
+
+def test_each_setup_fee_says_who_paid_it(episodes):
+    seen = 0
+    for _, folder, pid in cases(episodes):
+        ep = load_episode(folder)
+        fd = firm_data(ep, pid)
+        text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
+        payer = "you" if fd.role == "buyer" else "the buyer"
+        for c in fd.contracts.values():
+            if c.get("setup_fee"):
+                assert f", setup fee {c['setup_fee']:.2f} paid by {payer} (" in text, (folder, pid)
+                seen += 1
+    assert seen

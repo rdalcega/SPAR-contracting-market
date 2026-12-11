@@ -319,7 +319,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
                         seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"],
-                        generation=g)
+                        generation=g, skipped={gen: why for gen, why in fs.skipped})
         _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
@@ -328,6 +328,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
             fs.candidate = v.id
         else:
             fs.candidate = None
+            fs.skipped.append([g, None if result.ok else result.attempts[-1]["why"]])
         state.written[firm_key(firm)] = None if result.ok else result.attempts[-1]["why"]
         save()
     failures = {k: why for k, why in state.written.items() if why is not None}

@@ -27,7 +27,7 @@ import yaml
 from learning import lineage
 from learning.episodes import RunTracker
 from learning.loop import _writer_llm
-from learning.writer import CAP, CURRENT, RETRY, messages, model_writer, parse
+from learning.writer import CAP, CURRENT, _candidate, messages, model_writer, parse, retry_text
 from market import models
 
 COPIES = [("buyer_0", 10), ("buyer_1", 15), ("buyer_0", 18), ("manager_1", 19), ("manager_2", 21), ("manager_2", 15),
@@ -86,10 +86,11 @@ def fingerprint(msgs, writer):
 
 
 def attempt(complete, msgs, read=lambda text: text):
-    """The loop's revise on given messages: one call, and one retry on an unusable reply. read(text) is the part of a
-    reply the instructions are parsed from (the whole reply unless given)."""
+    """The loop's revise on given messages: one call, one retry on an unusable reply, and one more when that retry
+    was unusable only for its length. read(text) is the part of a reply the instructions are parsed from (the whole
+    reply unless given)."""
     attempts = []
-    for _ in range(2):
+    for n in range(3):
         reply = complete(msgs)
         text, reasoning = (reply.text, reply.reasoning) if isinstance(reply, models.Reply) else (reply, "")
         instructions, rationale, why = parse(read(text or ""), CAP)
@@ -97,7 +98,9 @@ def attempt(complete, msgs, read=lambda text: text):
         if why is None:
             return {"ok": True, "instructions": instructions, "rationale": rationale, "attempts": attempts}
         msgs = msgs + [{"role": "assistant", "content": text or ""},
-                       {"role": "user", "content": RETRY.format(why=why, cap=CAP)}]
+                       {"role": "user", "content": retry_text(why, read(text or ""), CAP)}]
+        if n == 1 and len(_candidate(read(text or "")) or "") <= CAP:
+            break
     return {"ok": False, "instructions": None, "rationale": "", "attempts": attempts}
 
 

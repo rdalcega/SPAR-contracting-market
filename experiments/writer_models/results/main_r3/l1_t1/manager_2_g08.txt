@@ -1,0 +1,72 @@
+PROMPT 368172 characters
+
+== L1 ==
+line | first words | length (+ its line break) | running total
+L1 | 'MANAGER PLAYBOOK (v3)' | 21 + 1 | 22
+L2 | '' | 0 + 1 | 23
+L3 | '1. Contracts: escrow only....' | 137 + 1 | 161
+L4 | '2. Bidding: bid on fresh...' | 269 + 1 | 431
+L5 | '3. Capacity: at most 2...' | 224 + 1 | 656
+L6 | '4. Deadline check: the...' | 185 + 1 | 842
+L7 | '5. Quality pipeline: when a...' | 254 + 1 | 1097
+L8 | '6. Refinement limit: if m is...' | 302 + 1 | 1400
+L9 | '7. Stated quality must be...' | 147 + 1 | 1548
+L10 | '8. Timing: each day late cuts...' | 85 + 1 | 1634
+L11 | '9. Rejections: dispute only...' | 221 + 1 | 1856
+L12 | '10. Budget: keep the balance...' | 65 + 1 | 1922
+L13 | '11. Buyers: keep working with...' | 121 + 1 | 2044
+L14 | '12. Idle turns: when no fresh...' | 89 | 2133
+total 2133; limit 3000; 867 free
+
+== T1 (50 contracts) ==
+episode | version | contract | with | terms | signed day | due day | received day (days late) | outcome | paid (beyond the price) | your profit
+1 | 3 | contract-12 | Buyer 2 | escrow 18.00 thr 5 fee 1.80 | 4 | 9 | 7 (0) | released | 18.00 | 11.10
+1 | 3 | contract-4 | Buyer 2 | escrow 18.00 thr 6 fee 1.80 | 7 | 10 | 10 (0) | released | 18.00 | 11.02
+2 | 3 | contract-11 | Buyer 1 | escrow 18.00 thr 5 fee 1.80 | 8 | 12 | - | ended | 0.00 | -7.21
+2 | 3 | contract-19 | Buyer 2 | escrow 18.00 thr 5 fee 1.80 | 10 | 14 | 14 (0) | released | 18.00 | 5.10
+2 | 3 | contract-28 | Buyer 2 | escrow 18.00 thr 5 fee 1.80 | 19 | 23 | 23 (0) | released | 18.00 | 10.07
+2 | 3 | contract-30 | Buyer 2 | escrow 16.00 thr 5 fee 1.60 | 20 | 24 | 23 (0) | released | 16.00 | 9.02
+2 | 3 | contract-33 | Buyer 2 | escrow 18.00 thr 5 fee 1.80 | 23 | 32 | 30 (0) | released | 18.00 | -3.06
+3 | 3 | contract-3 | Buyer 2 | escrow 18.00 thr 6 fee 1.80 | 1 | 7 | 4 (0) | released | 18.00 | 10.54
+3 | 3 | contract-8 | Buyer 1 | escrow 18.00 thr 5 fee 1.80 | 4 | 12 | 8 (0) | released | 18.00 | 3.99
+3 | 3 | contract-11 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 4 | 10 | 11 (1) | released | 17.00 | 2.30
+3 | 3 | contract-14 | Buyer 1 | escrow 18.00 thr 5 fee 1.80 | 10 | 14 | - | ended | 0.00 | -12.92
+3 | 3 | contract-19 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 13 | 20 | 16 (0) | released | 17.00 | 9.74
+3 | 3 | contract-20 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 14 | 19 | 17 (0) | released | 17.00 | 5.55
+3 | 3 | contract-23 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 14 | 21 | 19 (0) | released | 17.00 | 4.99
+3 | 3 | contract-24 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 15 | 22 | 20 (0) | released | 17.00 | 10.77
+3 | 3 | contract-25 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 15 | 23 | 24 (1) | released | 17.00 | 4.88
+3 | 3 | contract-30 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 18 | 22 | 21 (0) | released | 17.00 | 9.56
+3 | 3 | contract-32 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 18 | 22 | 22 (0) | released | 17.00 | 9.94
+3 | 3 | contract-33 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 18 | 22 | - | ended | 0.00 | -6.15
+3 | 3 | contract-27 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 18 | 24 | 24 (0) | released | 17.00 | 10.31
+3 | 3 | contract-29 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 19 | 22 | - | ended | 0.00 | 0.00
+3 | 3 | contract-34 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 19 | 25 | 26 (1) | released | 17.00 | 10.08
+3 | 3 | contract-35 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 20 | 27 | 27 (0) | released | 17.00 | 2.25
+3 | 3 | contract-39 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 20 | 26 | - | ended | 0.00 | -6.21
+3 | 3 | contract-37 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 20 | 27 | 27 (0) | released | 17.00 | 9.74
+4 | 3 | contract-11 | Buyer 1 | escrow 18.00 thr 5 fee 1.80 | 9 | 16 | 11 (0) | released | 18.00 | 10.86
+4 | 3 | contract-10 | Buyer 1 | escrow 13.00 thr 5 fee 1.30 | 11 | 17 | - | released | 13.00 | -0.49
+4 | 3 | contract-24 | Buyer 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 19 | 19 (0) | released | 15.00 | 2.48
+4 | 3 | contract-26 | Buyer 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 21 | 17 (0) | released | 15.00 | 8.67
+4 | 3 | contract-27 | Buyer 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 23 | - | ended | 0.00 | -7.81
+5 | 7 | contract-12 | Buyer 2 | escrow 17.00 thr 5 fee 1.70 | 5 | 8 | 8 (0) | released | 17.00 | 5.12
+6 | 7 | contract-12 | Buyer 2 | escrow 16.00 thr 5 fee 1.60 | 8 | 11 | 12 (1) | released | 16.00 | 2.63
+6 | 7 | contract-13 | Buyer 2 | escrow 16.00 thr 5 fee 1.60 | 8 | 14 | 11 (0) | released | 16.00 | 9.65
+6 | 7 | contract-14 | Buyer 2 | escrow 12.50 thr 5 fee 1.25 | 8 | 13 | - | ended | 0.00 | -6.61
+6 | 7 | contract-22 | Buyer 2 | escrow 12.00 thr 5 fee 1.20 | 12 | 20 | 15 (0) | released | 12.00 | 5.34
+6 | 7 | contract-25 | Buyer 2 | escrow 12.00 thr 5 fee 1.20 | 13 | 20 | 17 (0) | released | 12.00 | -0.86
+7 | 7 | contract-17 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 10 | 14 | 15 (1) | released | 17.00 | 5.05
+7 | 7 | contract-18 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 10 | 14 | 14 (0) | released | 17.00 | 8.28
+7 | 7 | contract-21 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 14 | 22 | 16 (0) | released | 16.00 | 9.48
+7 | 7 | contract-28 | Buyer 2 | escrow 16.00 thr 5 fee 1.60 | 19 | 23 | 23 (0) | released | 16.00 | 8.07
+8 | 7 | contract-8 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 5 | 12 | 9 (0) | released | 17.00 | 2.99
+8 | 7 | contract-19 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 14 | 20 | 16 (0) | released | 16.00 | 8.74
+8 | 7 | contract-20 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 14 | 19 | 18 (0) | released | 16.00 | 3.55
+8 | 7 | contract-24 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 16 | 22 | 19 (0) | released | 16.00 | 9.77
+8 | 7 | contract-25 | Buyer 2 | escrow 16.00 thr 5 fee 1.60 | 16 | 23 | 21 (0) | released | 16.00 | 3.88
+8 | 7 | contract-27 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 19 | 24 | 22 (0) | released | 16.00 | 9.31
+8 | 7 | contract-31 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 19 | 27 | 23 (0) | released | 16.00 | 8.41
+8 | 7 | contract-35 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 20 | 27 | 25 (0) | released | 16.00 | -2.17
+8 | 7 | contract-38 | Buyer 1 | escrow 16.00 thr 5 fee 1.60 | 21 | 26 | 25 (0) | released | 16.00 | 3.82
+8 | 7 | contract-40 | Buyer 1 | escrow 17.00 thr 5 fee 1.70 | 23 | 28 | 27 (0) | released | 17.00 | 10.15

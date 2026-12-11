@@ -175,7 +175,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"}
     with pytest.raises(ValueError, match="started with in writer_prompt; .*as diffs.*commit fffbaba"):
         check_resume(before_diffs, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11b'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
 
 
@@ -439,7 +439,7 @@ def test_a_harness_writer_gets_its_retry_as_one_message(tmp_path, monkeypatch):
         if folded:
             assert [m["role"] for m in sent[1]] == ["user"]
             assert sent[1][0]["content"].startswith(
-                prompt + "\n\n== YOUR PREVIOUS REPLY ==\nno tags\n\nYour reply could not be used: ")
+                prompt + "\n\n== YOUR REPLY 1, NOT USED ==\nno tags\n\nYour reply could not be used: ")
         else:
             assert sent[1] == result.attempts[1]["messages"]
 
@@ -611,6 +611,28 @@ def test_unusable_writer_replies_are_recorded_and_the_firm_keeps_its_version(tmp
     assert set(written["writer_failures"]) == {lineage.firm_key(f) for f in design.FIRMS}
     assert "no usable revision" in (tmp_path / "r" / "ALERTS.txt").read_text()
     assert all(fs.current == 0 and len(fs.versions) == 1 for fs in state.firms.values())
+
+
+def test_the_run_keeps_why_each_generation_had_no_challenger_and_the_next_writer_reads_it(tmp_path):
+    prompts = []
+
+    def factory(firm, g, trk):
+        def complete(msgs):
+            prompts.append((lineage.firm_key(firm), g, msgs[0]["content"]))
+            if g == 1:
+                return "no tags at all"
+            return "<instructions></instructions>" if firm == design.FIRMS[0] else "<instructions>Same.</instructions>"
+        return complete
+
+    state = run_loop(spec(tmp_path, generations=3), writer_factory=factory)
+    first, second = (state.firms[lineage.firm_key(f)] for f in design.FIRMS[:2])
+    assert first.skipped[0] == [1, "no <instructions> block"] and first.skipped[1] == [2, "the instructions are empty"]
+    assert second.skipped[0] == [1, "no <instructions> block"]
+    third = [p for k, g, p in prompts if k == lineage.firm_key(design.FIRMS[0]) and g == 3][0]
+    assert ("- generation 1: no challenger (the writer's reply could not be used: no <instructions> block): every "
+            "play used the current instructions.") in third
+    assert lineage.load(str(tmp_path / "r" / "state.json")).firms[lineage.firm_key(design.FIRMS[0])].skipped == \
+        first.skipped
 
 
 def test_a_writer_that_stops_partway_keeps_the_revisions_already_written(tmp_path):
@@ -793,7 +815,7 @@ def test_the_cap_on_versions_shown_never_drops_the_current_one(tmp_path):
             "+0.100 per task (standard error 0.100, 8 seeds)): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --") in versions
     shown = [5, 6, 7, 8, 9, 10, 11]  # the 7 newest besides the current one, under the default cap of 8
     for v in fs.versions[1:]:
-        assert (f"+ Rule {v.id}: " in versions) == (v.id in shown)
+        assert (f"-- VERSION {v.id} (" in versions) == (v.id in shown or v.id == 3)
         assert (v.rationale in versions) == (v.id in shown or v.id == 3)
     assert "(The oldest versions are left out: 0, 1, 2, 4. Their tests are still listed below.)" in versions
     _, small = writer_prompt(tmp_path, "compete", fs, max_prompts=1)

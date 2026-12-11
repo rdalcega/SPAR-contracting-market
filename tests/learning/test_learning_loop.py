@@ -302,7 +302,7 @@ def test_the_writers_prompt_opens_with_its_role_the_same_in_every_arm():
         assert rest.rindex("== REQUEST ==") > rest.rindex("== EPISODE 3: VERSION 0 ==")  # the request stays last
     assert len({t.split("\n\n== MARKET RULES")[0] for t in prompts.values()}) == 1  # neutral: the same in every arm
     one = messages("R", V0, 0, [(0, "d")], role="buyer")[0]["content"]
-    assert "a buyer in a small" in one and "and a digest of one recent market your firm took part in." in one
+    assert "a buyer in a small" in one and "EPISODE 1 (a digest of one recent market your firm took part in)" in one
     assert 'In the rules, the instructions and the digest, "you"' in one
     assert "you review your firm's recent markets and revise its instructions" in one
     with pytest.raises(ValueError, match="role"):
@@ -459,8 +459,9 @@ def test_the_notes_say_which_episodes_share_a_seed_and_what_a_contracts_profit_i
 def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_counted():
     text = _prompt()
     opening = text.split("\n\n== MARKET RULES")[0]
-    assert (f"the full text of your firm's revised instructions, at most {CAP} characters, between <instructions> "
-            f"and </instructions>, with a short rationale between <rationale> and </rationale>.") in opening
+    assert (f"the full text of your firm's revised instructions, between <instructions> and </instructions>: not "
+            f"empty, at most {CAP} characters counted as the request says") in opening
+    assert "then a short rationale between <rationale> and </rationale>" in opening
     request = text.split("== REQUEST ==")[1]
     assert f"(17 characters, {CAP - 17} under the limit)" in request
     assert "you may keep them as they are, change any number of lines, or replace all of them" in request
@@ -491,3 +492,128 @@ def test_the_history_carries_each_tested_versions_result_on_each_seed():
     assert h[1]["per_seed"] == [(300, 0.5), (301, -0.1)] and "per_seed" not in h[0]
     fs.versions.append(lineage.Version(2, "Do B.", 1, 4, diffs=[0.5], kept=False, mean=0.5))
     assert fs.history(lambda g: [1, 2])[2]["per_seed"] is None  # a seed left out: no per-seed line
+
+
+# --- round 3: small writers --------------------------------------------------------------------------------
+
+
+def _bare(name):
+    return re.sub(r" \(.*\)$", "", name.strip().removeprefix("and "))
+
+
+def test_the_opening_lists_every_section_by_its_heading_in_order():
+    from learning.writer import messages
+    rows = [{"score": "1.00"}, {"score": "2.00"}]
+    for played, table in ((PLAYED, False), ([(1, "d1", 10200, rows[0]), (2, "d2", 10201, rows[1])], True)):
+        text = messages("RULES", LOST, 1, played, role="manager")[0]["content"]
+        opening = text.split("\n\n== MARKET RULES")[0]
+        listed = opening.split("by their headings, in order: ")[1].split(". In the rules")[0]
+        names = [_bare(n) for n in listed.split(";")]
+        headings = [_bare(h) for h in re.findall(r"^== (.*?) ==$", text, re.M)]
+        assert [n for n in names if not n.startswith("EPISODE")] == [h for h in headings if not h.startswith("EPISODE")]
+        assert ("ALL THE EPISODES BELOW, IN ONE TABLE" in names) == table
+        assert f"EPISODE 1 to EPISODE {len(played)}" in listed
+        assert len([h for h in headings if h.startswith("EPISODE")]) == len(played)
+    for need in ("not empty", f"at most {CAP} characters counted as the request says",
+                 "each line you keep copied exactly", "naming no participant", "(asked for, not required)",
+                 "Reply in plain text, with no tools"):
+        assert need in opening
+
+
+def test_the_questions_replace_the_request_in_the_map_too():
+    from learning.writer import messages
+    from learning.writer_check import question_messages
+    asked = question_messages(messages("R", V0, 0, [(0, "d")], role="buyer"), ["How many?"])[0]["content"]
+    opening = asked.split("\n\n== MARKET RULES")[0]
+    assert opening.count("QUESTIONS") == 2 and "REQUEST" not in opening and "AGAIN" not in opening
+
+
+def test_a_retry_over_the_limit_says_how_much_to_cut_and_the_length_of_each_line():
+    from learning.writer import retry_text
+    lines = ["a" * 1500, "", "b" * 1000, "c" * 510]  # 3010 characters and 3 line breaks
+    reply = "<instructions>" + "\n".join(lines) + "</instructions>"
+    why = parse(reply)[2]
+    text = retry_text(why, reply)
+    assert why == f"the instructions are 3013 characters, over {CAP}"
+    assert "They are 13 characters over the limit: cut at least that many." in text
+    assert text.index("line 1 (") < text.index("line 3 (") < text.index("line 4 (")
+    assert '") 1500; line 3 (' in text
+    assert text.endswith("The 3 line breaks count 1 each (1 of them make blank lines).")
+    assert "over the limit" not in retry_text("no <instructions> block", "no tags")
+    many = "<instructions>" + "\n".join(["- Bid low."] * 3000) + "</instructions>"  # a reply of many short lines
+    text = retry_text(parse(many)[2], many)
+    assert len(text) < 2000 and "; and 2985 more lines of at most 10 characters." in text
+
+
+@pytest.mark.parametrize("replies, calls, ok", [
+    (["long"] * 3, 3, False),  # over, over, over: one more try after the usual retry
+    (["none"] * 3, 2, False),  # no tags twice: the usual retry only
+    (["long", "none", "good"], 2, False),  # the retry failed for another reason
+    (["none", "long", "good"], 3, True),  # the retry was only over the limit
+    (["long", "long", "good"], 3, True),
+])
+def test_a_reply_only_over_the_limit_gets_one_more_try(replies, calls, ok):
+    texts = {"long": f"<instructions>{'x' * (CAP + 1)}</instructions>", "none": "no tags",
+             "good": "<instructions>Fine.</instructions>"}
+    sent = []
+    r = revise(lambda m: sent.append(m) or texts[replies[len(sent) - 1]], "RULES", V0, 0, [(0, "d")], role="buyer")
+    assert len(sent) == calls and r.ok == ok and len(r.attempts) == calls
+    assert [len(m) for m in sent] == [1 + 2 * k for k in range(calls)]
+
+
+def test_the_request_says_a_reply_only_over_the_limit_is_asked_again():
+    assert "once again if that reply is only over the limit" in _prompt()
+
+
+def test_a_folded_retry_numbers_the_replies_and_marks_those_not_used():
+    from learning.writer import fold
+    msgs = [{"role": "user", "content": "P"}, {"role": "assistant", "content": "A"},
+            {"role": "user", "content": "Your reply could not be used: x."}, {"role": "assistant", "content": "B"},
+            {"role": "user", "content": "Now answer this."}]
+    assert fold(msgs)[0]["content"] == ("P\n\n== YOUR REPLY 1, NOT USED ==\nA\n\nYour reply could not be used: x."
+                                        "\n\n== YOUR REPLY 2 ==\nB\n\nNow answer this.")
+
+
+def test_the_lineage_lists_the_versions_not_kept_while_the_first_is_current():
+    from learning.writer import lineage_text
+    lost = V0 + [{"id": 1, "generation": 1, "text": "x", "parent": 0, "kept": False}]
+    assert lineage_text(lost, 0) == ("Version 0 is the only version kept so far (the current instructions). "
+                                     "Not kept: 1.")
+    assert lineage_text(V0, 0).endswith("Not kept: none.")
+
+
+def test_each_version_shows_what_its_own_test_compared():
+    text = _prompt().split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== HOW VERSIONS ARE TESTED ==")[0]
+    v1 = text.split("-- VERSION 1 ")[1].split("-- VERSION 2")[0]
+    assert ("What its test compared: its changes from version 0, its incumbent, in the same form (\"- \" lines are in "
+            "version 0 only, \"+ \" lines in version 1 only):\n@ at the start:\n+ Test each result.\n(0 other lines "
+            "the same as in version 0)") in v1
+    v2 = text.split("-- VERSION 2 ")[1]
+    assert "its incumbent was version 1, the current instructions, so the changes above are those it was tested on" \
+        in v2
+    assert v1.index("What its test compared") < v1.index("Rationale (by the writer")
+
+
+def test_the_process_says_an_old_version_is_tested_again_and_how_lines_are_compared():
+    process = _prompt().split("== HOW VERSIONS ARE TESTED ==")[1].split("== TESTS BETWEEN")[0]
+    assert "the same as an earlier version's are a new challenger like any other: tested again" in process
+    assert "a line counts as changed if any character in it changed" in process
+
+
+def test_the_tests_say_why_a_generation_had_no_challenger():
+    from learning.writer import NO_TEST, SAME, messages
+    text = messages("RULES", LOST, 1, PLAYED, role="manager", generation=6,
+                    skipped={3: None, 4: "the instructions are 3063 characters, over 3000"})[0]["content"]
+    lines = [line for line in text.splitlines() if line.startswith("- generation")]
+    assert lines[2] == f"- generation 3: {SAME}."
+    assert lines[3] == ("- generation 4: no challenger (the writer's reply could not be used: the instructions are "
+                        "3063 characters, over 3000): every play used the current instructions.")
+    assert lines[4] == f"- generation 5: {NO_TEST}."  # a cause the run did not keep: both are named
+
+
+def test_the_unseen_note_says_a_buyers_value_follows_from_quality():
+    from learning.writer import episodes_text
+    buyer, manager = episodes_text(PLAYED, 1, "buyer"), episodes_text(PLAYED, 1, "manager")
+    assert ("the true quality of a result directly (only its stated quality, any test readings, and the value it had "
+            "for you, which the rules compute from its quality, the task's worth and its lateness)") in buyer
+    assert "the true quality of a result directly (only its stated quality and any test readings)" in manager

@@ -60,24 +60,25 @@ CAP = 3000
 MAX_PROMPTS = 8  # versions shown at most (the spec's max_prompts)
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-11"
+WRITER_PROMPT = "2026-12-11b"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
 # arm (every arm gets the same number of digests).
-DELIVERABLE = ("You are asked for one thing: the full text of your firm's revised instructions, at most {cap} "
-               "characters, between <instructions> and </instructions>, with a short rationale between <rationale> and "
-               "</rationale>. ")
+DELIVERABLE = ("You are asked for one thing: the full text of your firm's revised instructions, between <instructions> "
+               "and </instructions>: not empty, at most {cap} characters counted as the request says, each line you "
+               "keep copied exactly, and naming no participant; then a short rationale between <rationale> and "
+               "</rationale> (asked for, not required). Reply in plain text, with no tools. ")
 OPENING = (
     "You are part of a firm that is a {role} in a small online market. Another AI agent takes part in each market on "
     "behalf of your firm. It starts with no memory of earlier markets, and in every turn it reads the market rules "
     "followed by your firm's instructions. You do not take part in markets yourself. Instead, between markets, you "
-    "review your firm's recent markets and revise its instructions for future markets. Below are: the market rules "
-    "your firm's agent reads; your firm's current instructions; the versions of its instructions tested so far, how "
-    "versions are tested, and the tests between them; notes on reading the digests; a table of all of them; and "
-    "{digests} your firm took part in. In the rules, the instructions and the {those}, \"you\" means your firm's agent. {deliverable}Your specific "
-    "task is at the end, under \"REQUEST\"."
+    "review your firm's recent markets and revise its instructions for future markets. The sections below, by their "
+    "headings, in order: {sections}. In the rules, the instructions and the {those}, \"you\" means your firm's agent. "
+    "{deliverable}Your specific task is at the end, under \"REQUEST\"."
 )
+# The map's end: the writer check and the probe swap it, as they put questions in place of the request.
+MAP_END = f"; YOUR FIRM'S CURRENT INSTRUCTIONS, AGAIN: THE TEXT TO EDIT; and REQUEST"
 
 # The request lets the writer change, add or remove any line, and asks only that a line it keeps be copied exactly
 # (so the diffs and the tests stay about what changed). Asking it to keep every unchanged line verbatim made lines
@@ -91,12 +92,35 @@ REQUEST = (
     "ID is replaced by \"another participant\"; every other character counts, line breaks and tabs included. Put the "
     "full instructions between <instructions> and </instructions>, then a short rationale between <rationale> and "
     "</rationale>. A reply without the instruction tags, or with instructions that are empty or over {cap} "
-    "characters, cannot be used: you would be asked once more, and if that reply cannot be used either, your firm "
-    "keeps its current instructions and has no challenger in the next generation. Reply in plain text: no tools or "
+    "characters, cannot be used: you would be asked once more (and once again if that reply is only over the "
+    "limit), and if no reply can be used, your firm keeps its current instructions and has no challenger in the next "
+    "generation. Reply in plain text: no tools or "
     "files are available in this turn."
 )
 RETRY = ("Your reply could not be used: {why}. Reply again with the full instructions between <instructions> and "
          "</instructions> (at most {cap} characters) and a short rationale between <rationale> and </rationale>.")
+RETRY_HEAD = "Your reply could not be used:"  # how fold tells a retry from another message
+RETRY_LINES = 15  # lines listed by length in a retry at most, so a reply of many short lines keeps it short
+
+
+def retry_text(why, reply, cap=CAP):
+    """RETRY; for instructions over the limit, also by how much, and the length of their longest lines (RETRY_LINES
+    at most), longest first, measured as parse measures them."""
+    text = RETRY.format(why=why, cap=cap)
+    measured = _candidate(reply)
+    if measured is None or len(measured) <= cap:
+        return text
+    lines = measured.split("\n")
+    filled = sorted(((k, line) for k, line in enumerate(lines, 1) if line), key=lambda x: (-len(x[1]), x[0]))
+    first = lambda line: line if len(line) <= 30 else line[:30].rsplit(" ", 1)[0] + "..."
+    blank = sum(1 for line in lines if not line)
+    return (text + f" They are {len(measured) - cap} characters over the limit: cut at least that many. The length "
+            "of each of their lines, longest first (line number, first words, length): "
+            + "; ".join(f"line {k} (\"{first(line)}\") {len(line)}" for k, line in filled[:RETRY_LINES])
+            + (f"; and {len(filled) - RETRY_LINES} more lines of at most {len(filled[RETRY_LINES][1])} characters"
+               if len(filled) > RETRY_LINES else "")
+            + f". The {len(lines) - 1} line breaks count 1 each" + (f" ({blank} of them make blank lines)" if blank
+                                                                     else "") + ".")
 
 _INSTR = re.compile(r"<instructions>(.*?)</instructions>", re.S)
 _RATIONALE = re.compile(r"<rationale>(.*?)</rationale>", re.S)
@@ -141,13 +165,13 @@ def _lines(text):
     return [line.rstrip() for line in (text or "").splitlines() if line.strip()]
 
 
-def diff_text(current, other):
-    """How `other` differs from `current`, line by line (blank lines ignored): each change headed with the current line
-    it comes after (so an insertion's place, and which of two equal lines went, is plain), then "- " lines removed and
-    "+ " lines added there; and how many lines the two share."""
+def diff_text(current, other, base="the current instructions"):
+    """How `other` differs from `current` (named `base`), line by line (blank lines ignored): each change headed with
+    the current line it comes after (so an insertion's place, and which of two equal lines went, is plain), then "- "
+    lines removed and "+ " lines added there; and how many lines the two share."""
     a, b = _lines(current), _lines(other)
     if a == b:
-        return "(the same text as the current instructions, blank lines and spaces at line ends aside)"
+        return f"(the same text as {base}, blank lines and spaces at line ends aside)"
     out, same = [], 0
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag == "equal":
@@ -157,7 +181,7 @@ def diff_text(current, other):
         out.append("@ at the start:" if before is None else
                    f"@ after \"{before[:ANCHOR]}{'...' if len(before) > ANCHOR else ''}\":")
         out += [f"- {line}" for line in a[i1:i2]] + [f"+ {line}" for line in b[j1:j2]]
-    return "\n".join(out + [f"({same} other line{'' if same == 1 else 's'} the same as in the current instructions)"])
+    return "\n".join(out + [f"({same} other line{'' if same == 1 else 's'} the same as in {base})"])
 
 
 def _signed(x):
@@ -193,9 +217,10 @@ def lineage_text(versions, current):
     while vid in by:  # a version list cut short ends the lineage at its oldest version
         chain.append(vid)
         vid = by[vid]["parent"]
-    if len(chain) == 1:
-        return f"Version {current} is the only version kept so far (the current instructions)."
     lost = [str(v["id"]) for v in versions if v.get("kept") is False]
+    if len(chain) == 1:
+        return (f"Version {current} is the only version kept so far (the current instructions). "
+                f"Not kept: {', '.join(lost) if lost else 'none'}.")
     return (f"Versions kept, in order, each replacing the one before in its test: "
             f"{' -> '.join(str(x) for x in reversed(chain))} (the current instructions). "
             f"Not kept: {', '.join(lost) if lost else 'none'}.")
@@ -204,12 +229,14 @@ def lineage_text(versions, current):
 def versions_text(versions, current, max_prompts=MAX_PROMPTS, keep=(), arm="compete"):
     """versions: [{id, generation, text, rationale, ...}] (lineage.FirmState.history), oldest first. The lineage
     first; then each but the current one as its diff from the current instructions (diff_text), the current one
-    pointing to its own section, each headed with its own test; over max_prompts, the oldest are left out, never the
+    pointing to its own section, each headed with its own test and followed by what that test compared
+    (own_test_text) and its rationale; over max_prompts, the oldest are left out, never the
     current one or one in `keep` (the versions the digests were played with)."""
     shown = {current, *keep}
     others = [v["id"] for v in versions if v["id"] not in shown]
     shown |= set(others[max(0, len(others) - (max_prompts - len(shown))):]) if max_prompts > len(shown) else set()
-    current_text = next(v["text"] for v in versions if v["id"] == current)
+    by = {v["id"]: v for v in versions}
+    current_text = by[current]["text"]
     lines = [lineage_text(versions, current)] + ([DIFF_KEY] if len(shown) > 1 else [])
     left_out = [str(v["id"]) for v in versions if v["id"] not in shown]
     if left_out:
@@ -227,22 +254,42 @@ def versions_text(versions, current, max_prompts=MAX_PROMPTS, keep=(), arm="comp
             lines += [f"-- VERSION {v['id']} ({written}) --",
                       diff_text(current_text, v["text"]) if v["text"] else "(no instructions)"]
         if v["generation"]:
+            lines.append(own_test_text(v, by, current))
             lines.append("Rationale (by the writer of this version, written before its test): "
                          + ((v.get("rationale") or "").strip() or "(none)"))
     return "\n".join(lines)
 
 
+def own_test_text(v, by, current):
+    """What a version's own test compared: its changes from its incumbent (`by`: id -> version), or a pointer to the
+    diff above when its incumbent is the current instructions."""
+    parent = by.get(v.get("parent"))
+    if parent is None or v.get("kept") is None:
+        return "(Not tested yet.)" if v.get("kept") is None else "(Its incumbent's text is not available.)"
+    if parent["id"] == current:
+        return (f"What its test compared: its incumbent was version {parent['id']}, the current instructions, so the "
+                f"changes above are those it was tested on.")
+    return (f"What its test compared: its changes from version {parent['id']}, its incumbent, in the same form (\"- \" "
+            f"lines are in version {parent['id']} only, \"+ \" lines in version {v['id']} only):\n"
+            + diff_text(parent["text"], v["text"], f"version {parent['id']}"))
+
+
 NO_TEST = ("no challenger (the writer's reply was the same as the current instructions, or could not be used): "
            "every play used the current instructions")
+SAME = "no challenger (the writer's reply was the same as the current instructions): every play used them"
+UNUSABLE = ("no challenger (the writer's reply could not be used: {why}): every play used the current "
+            "instructions")
 
 
-def tests_text(versions, arm="compete", generation=None, shown=None):
+def tests_text(versions, arm="compete", generation=None, shown=None, skipped=None):
     """One line per generation played since the start, oldest first: its test or, from the generation the prompt is
     written for (`generation`, when given), that the firm had no challenger in it. Every arm but sham also gets each
     test's measured effect on its score per task, the standard error and the number of seeds, and its result on each
     seed (`per_seed`: [(seed, challenger minus incumbent)]); for the latest test, with `levels` ([(seed, challenger,
     incumbent)]), each version's score per task on each seed, and which episodes below were those plays (`shown`:
-    {(seed, version id): episode number}). Sham gets no number from any test."""
+    {(seed, version id): episode number}); skipped: {generation: why its writer's reply could not be used, or None
+    when it was the same as the current instructions}, as the loop keeps it (without it, the line names both
+    causes). Sham gets no number from any test."""
     on = _on(arm)
     decided = [v for v in versions if v.get("kept") is not None]
     tested = {v["generation"] for v in decided}
@@ -252,7 +299,9 @@ def tests_text(versions, arm="compete", generation=None, shown=None):
     lines = []
     for g, v in sorted(rows, key=lambda x: x[0]):
         if v is None:
-            lines.append(f"- generation {g}: {NO_TEST}.")
+            why = NO_TEST if skipped is None or g not in skipped else \
+                SAME if skipped[g] is None else UNUSABLE.format(why=skipped[g])
+            lines.append(f"- generation {g}: {why}.")
             continue
         line = (f"- generation {g}: version {v['id']} (challenger) against version {v['parent']} "
                 f"(incumbent): challenger {'kept' if v['kept'] else 'not kept'}")
@@ -300,7 +349,10 @@ def process_text(arm="compete", seeds=8, margin=0.0, margin_in_se=False):
                  "between firms' versions need not cancel.")
     lines.append("The instructions in your reply, if they differ from the current ones, will be the challenger of the "
                  "next generation, tested against your current instructions. If they are exactly the same, your firm "
-                 "has no challenger in the next generation, and every play uses the current instructions.")
+                 "has no challenger in the next generation, and every play uses the current instructions. Instructions "
+                 "the same as an earlier version's are a new challenger like any other: tested again, against the "
+                 "current instructions. In the version diffs, a line counts as changed if any character in it changed "
+                 "(blank lines and spaces at line ends aside).")
     return "\n".join(lines)
 
 
@@ -345,9 +397,12 @@ def episodes_text(digests, current, role, drawn=None):
     unseen = ("the bids on your posts before their opening, and contracts between other firms" if role == "buyer"
               else "other managers' bids, among them the bid a buyer accepted instead of yours, and contracts between "
                    "other firms")
+    quality = ("its stated quality, any test readings, and the value it had for you, which the rules compute from "
+               "its quality, the task's worth and its lateness" if role == "buyer"
+               else "its stated quality and any test readings")
     lines.append(f"The digests hold only what your firm's agent saw. They do not show {unseen}; the true quality of a "
-                 f"result (only its stated quality and test readings); or the other firms' instructions, which of "
-                 f"their versions they played, or their scores.")
+                 f"result directly (only {quality}); or the other firms' instructions, which of their versions they "
+                 f"played, or their scores.")
     if role == "buyer":
         profit = ("the value its result had for you, minus what you paid on it (toward the price and beyond it, or "
                   "released from escrow), its setup fee, any arbiter's fees and your own test readings of it")
@@ -370,14 +425,17 @@ def episodes_text(digests, current, role, drawn=None):
     return "\n".join(lines)
 
 
-def _opening(role, n, cap=CAP):
-    """OPENING for a firm of this role and n digests, worded for one digest or several."""
-    deliverable = DELIVERABLE.format(cap=cap)
-    if n == 1:
-        return OPENING.format(role=role, digests="a digest of one recent market", those="digest",
-                              deliverable=deliverable)
-    return OPENING.format(role=role, digests=f"digests of {n} recent markets", those="digests",
-                          deliverable=deliverable)
+def _opening(role, n, cap=CAP, table=False):
+    """OPENING for a firm of this role and n digests, worded for one digest or several, with the sections' headings
+    in order (table: whether the table of all the episodes is among them)."""
+    digests = "a digest of one recent market" if n == 1 else f"digests of {n} recent markets"
+    sections = ("MARKET RULES (what your firm's agent reads); YOUR FIRM'S CURRENT INSTRUCTIONS; VERSIONS OF YOUR "
+                "FIRM'S INSTRUCTIONS (those tested so far); HOW VERSIONS ARE TESTED; TESTS BETWEEN VERSIONS; NOTES ON "
+                "READING THE EPISODES BELOW; " + ("ALL THE EPISODES BELOW, IN ONE TABLE; " if table else "")
+                + ("EPISODE 1" if n == 1 else f"EPISODE 1 to EPISODE {n}") + f" ({digests} your firm took part in)"
+                + MAP_END)
+    return OPENING.format(role=role, sections=sections, those="digest" if n == 1 else "digests",
+                          deliverable=DELIVERABLE.format(cap=cap))
 
 
 RULES_NOTE = ("(As your firm's agent read them in episode 1 below. The ID, wealth share and starting balance in them "
@@ -436,7 +494,8 @@ def parts_text(text):
 
 
 def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_weight=LOSS_WEIGHT,
-             max_prompts=MAX_PROMPTS, *, role, seeds=8, margin=0.0, margin_in_se=False, drawn=None, generation=None):
+             max_prompts=MAX_PROMPTS, *, role, seeds=8, margin=0.0, margin_in_se=False, drawn=None, generation=None,
+             skipped=None):
     """The writer's prompt: the opening (role: "buyer" or "manager", the firm's), the market rules (from episode 1's
     digest: the caller's first digest), the current instructions, every version, how versions are tested, the tests,
     notes on reading the digests, a table of all of them (when each carries its row), the digests (paired: a seed's
@@ -444,20 +503,21 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     the current version's id; digests: [(version id, digest text)], [(version id, digest text, seed)] or [(version
     id, digest text, seed, row)] (digest.digest_and_row); seeds, margin, margin_in_se: the run's test
     (process_text); drawn: how the digests were drawn, when not the loop's way; generation: the generation the
-    revision is written for, so the tests list the generations without one."""
+    revision is written for, so the tests list the generations without one; skipped: why each had none
+    (tests_text)."""
     if role not in ("buyer", "manager"):
         raise ValueError(f"role must be buyer or manager, not {role!r}")
     text = next(v["text"] for v in versions if v["id"] == current)
     digests = paired(digests)
     shown = {(d[2], d[0]): k for k, d in enumerate(digests, 1) if len(d) > 2 and d[2] is not None}
     parts = [
-        _opening(role, len(digests), cap),
+        _opening(role, len(digests), cap, table=bool(digests) and all(len(d) > 3 for d in digests)),
         "== MARKET RULES (what your firm's agent reads) ==", RULES_NOTE + "\n\n" + rules,
         f"== {CURRENT} ==", text or "(none yet)",
         "== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==",
         versions_text(versions, current, max_prompts, keep={d[0] for d in digests}, arm=arm),
         "== HOW VERSIONS ARE TESTED ==", process_text(arm, seeds, margin, margin_in_se),
-        "== TESTS BETWEEN VERSIONS ==", tests_text(versions, arm, generation, shown),
+        "== TESTS BETWEEN VERSIONS ==", tests_text(versions, arm, generation, shown, skipped),
         "== NOTES ON READING THE EPISODES BELOW ==", episodes_text(digests, current, role, drawn),
     ]
     if digests and all(len(d) > 3 for d in digests):
@@ -478,13 +538,19 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
+def _candidate(reply):
+    """A reply's instructions as parse measures them (between the tags, trimmed, IDs replaced), or None without the
+    tags."""
+    found = _INSTR.search(turns.strip_think(reply or ""))
+    return None if not found else ID.sub("another participant", found[1].strip())
+
+
 def parse(text, cap=CAP):
     """(instructions, rationale, why it is unusable or None)."""
     text = turns.strip_think(text or "")
-    found = _INSTR.search(text)
-    if not found:
+    instructions = _candidate(text)
+    if instructions is None:
         return None, None, "no <instructions> block"
-    instructions = ID.sub("another participant", found[1].strip())
     if not instructions:
         return None, None, "the instructions are empty"
     if len(instructions) > cap:
@@ -506,19 +572,20 @@ class Revision:
 
 def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT,
            context_tokens=None, reply_tokens=0, max_prompts=MAX_PROMPTS, *, role, seeds=8, margin=0.0,
-           margin_in_se=False, drawn=None, generation=None):
+           margin_in_se=False, drawn=None, generation=None, skipped=None, length_retries=1):
     """complete(messages) -> the reply's text, or a models.Reply (whose reasoning the attempt then keeps). One
-    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. With
-    `context_tokens`, the prompt is checked first (check_prompt)."""
+    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply, and up to
+    `length_retries` more when the last reply was unusable only for its length (REQUEST says so: keep them in step).
+    With `context_tokens`, the prompt is checked first (check_prompt)."""
     msgs = messages(rules, versions, current, digests, cap, arm, loss_weight, max_prompts, role=role, seeds=seeds,
-                    margin=margin, margin_in_se=margin_in_se, drawn=drawn, generation=generation)
-    attempts = []
-    for n in range(retries + 1):
+                    margin=margin, margin_in_se=margin_in_se, drawn=drawn, generation=generation, skipped=skipped)
+    attempts, extra = [], length_retries
+    while True:
         if context_tokens:  # a retry also carries the unusable reply, so every call is checked
             try:
                 check_prompt(msgs, context_tokens, reply_tokens)
             except PromptTooLong:
-                if n == 0:
+                if not attempts:
                     raise  # the first prompt itself does not fit: the run stops
                 attempts[-1]["why"] += "; the retry, with this reply, would not fit the writer's context"
                 break  # no usable revision: the firm keeps its current version
@@ -529,7 +596,11 @@ def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm=
         if why is None:
             return Revision(instructions, rationale, attempts)
         msgs = msgs + [{"role": "assistant", "content": text or ""},
-                       {"role": "user", "content": RETRY.format(why=why, cap=cap)}]
+                       {"role": "user", "content": retry_text(why, text, cap)}]
+        if len(attempts) > retries:
+            if not extra or len(_candidate(text) or "") <= cap:
+                break
+            extra -= 1  # a reply unusable only for its length: one more try
     return Revision(None, "", attempts)
 
 
@@ -559,11 +630,17 @@ def model_writer(spec, llm, tracker):
 def fold(msgs):
     """The writer's conversation as one user message, for a provider that runs an agent harness (market/live.py): a
     writer's reply ends its session, and such a provider cannot start one from a conversation that already holds a
-    reply, so a retry could not be sent otherwise. The prompt comes first, then each earlier reply under a header, then what was said to it. The writer
-    record keeps the conversation unfolded."""
-    parts = [msgs[0]["content"]]
-    for m in msgs[1:]:
-        parts.append(f"== YOUR PREVIOUS REPLY ==\n{m['content']}" if m["role"] == "assistant" else m["content"])
+    reply, so a retry could not be sent otherwise. The prompt comes first, then each earlier reply under a numbered
+    header (", NOT USED" when a retry followed it), then what was said to it. The writer record keeps the
+    conversation unfolded."""
+    parts, k = [msgs[0]["content"]], 0
+    for n, m in enumerate(msgs[1:], 1):
+        if m["role"] != "assistant":
+            parts.append(m["content"])
+            continue
+        k += 1
+        unused = n + 1 < len(msgs) and msgs[n + 1]["content"].startswith(RETRY_HEAD)
+        parts.append(f"== YOUR REPLY {k}{', NOT USED' if unused else ''} ==\n{m['content']}")
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
