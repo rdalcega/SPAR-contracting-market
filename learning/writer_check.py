@@ -37,7 +37,7 @@ from .firm import contract_profit, firm_data
 from .lineage import change
 from .logs import load_episode
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
-from .writer import AGAIN, WRITER_PROMPT, messages, model_writer, resolve_writer, revise, rules_text
+from .writer import AGAIN, CAP, DELIVERABLE, WRITER_PROMPT, messages, model_writer, resolve_writer, revise, rules_text
 
 
 PROMPTS_PER_FIRM = 2
@@ -101,6 +101,7 @@ def question_messages(base, asked):
     pointer = 'Your specific task is at the end, under "REQUEST".'
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request: update question_messages")
+    head = head.replace(DELIVERABLE.format(cap=CAP), "")  # it is asked questions, not for instructions
     head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
     lines = ["== QUESTIONS ==", "Answer from the episodes above. Give each answer as a number only, between "
              "<answerN> and </answerN> tags (for example <answer1>3</answer1>)."]
@@ -163,9 +164,10 @@ def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
         digests = [(0, build_digest(ep, pid, DigestConfig(arm=arm))) for ep, pid in zip(eps, pids)]
         rules = rules_text(eps[0], pids[0])
         current, versions = START[firm[0]], start(firm[0])
+        drawn = "Each episode was drawn from a batch of markets played with your firm's starting instructions."
         result = revise(complete, rules, versions, 0, digests, context_tokens=context_tokens,
-                        reply_tokens=reply_tokens, arm=arm, role=firm[0])
-        prompt = messages(rules, versions, 0, digests, arm=arm, role=firm[0])
+                        reply_tokens=reply_tokens, arm=arm, role=firm[0], drawn=drawn)
+        prompt = messages(rules, versions, 0, digests, arm=arm, role=firm[0], drawn=drawn)
         asking = questions(arm)
         kinds = [asking[(i + m) % len(asking)] for m in range(DIGESTS)]  # every kind at every position
         asked = [q.format(k=m + 1) for m, (_, q) in enumerate(kinds)]

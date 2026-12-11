@@ -10,7 +10,11 @@ version each digest belongs to (probe), and Haiku with only the two versions who
     uv run python -m experiments.writer_models.run pairs RUN_DIR OUT_DIR --variant-dir DIR --cost-cap USD
 
 Cases: two per firm, one from generations 4 to 13 and one from 14 on, drawn with a fixed seed among the turns whose
-digests come from two versions (the current one and the other one of the latest test). Every model runs through
+digests come from two versions (the current one and the other one of the latest test). Each prompt is rebuilt with the
+code at hand from the run's state (the versions written before that generation) and the episodes the recorded turn's
+digests were drawn from (build): round 1 ran with the code of commit 70b97a4, round 2 (2026-12-10) with the 13 changes
+to the prompt and digests that followed it. The market rules and the current instructions must match the recorded
+prompt's, or the case is refused. Every model runs through
 Claude Code (as r70's writer did), the writers at medium effort with one retry on an unusable reply, as the loop
 gives; Fable at high effort. The judge sees the revisions blind, labelled X, Y and Z in a fixed random order per
 case. Each reply is kept in OUT_DIR/<firm>_g<gen>/<stage>.json as soon as it comes back, with the hash of its prompt
@@ -28,12 +32,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from experiments.writer_layout.simulate import attempt, build, fingerprint, sections
-from learning import lineage
+from experiments.writer_layout.simulate import attempt, fingerprint, sections
+from learning import design, lineage
+from learning.digest import DigestConfig, build_digest
 from learning.episodes import RunTracker
+from learning.logs import load_episode
 from learning.loop import _writer_llm
 from learning.objective import request_goal
-from learning.writer import AGAIN, CAP, CURRENT, DIFF_KEY, RETRY, diff_text, model_writer, versions_text
+from learning.writer import (AGAIN, CAP, CURRENT, DIFF_KEY, RETRY, diff_text, lineage_text, messages, model_writer,
+                            rules_text, versions_text)
 from market import models
 
 SEED = 20261210
@@ -51,7 +58,7 @@ WRITERS = {"haiku": spec("claude-haiku-5-5", "medium"), "sonnet": spec("claude-s
            "opus": spec("claude-opus-5-5", "medium")}
 FABLE = spec("claude-fable-5-2", "high")
 START, END = "<<<<< WRITER PROMPT START >>>>>", "<<<<< WRITER PROMPT END >>>>>"
-EPISODE = re.compile(r"== EPISODE (\d+): VERSION (\d+)( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
+EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+\))?: VERSION (\d+)( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
 
 JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
 writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
@@ -177,6 +184,44 @@ class Calls:
         print(f"{os.path.relpath(path, self.out)}: {'ok' if result.get('ok', True) else 'unusable'} "
               f"(${self.tracker.total:.2f} so far)", file=sys.stderr)
         return result
+
+
+def _folder(run_dir, folder):
+    """A recorded episode folder, found under RUN_DIR when the recorded path (absolute, or relative to the directory
+    the run was started from) is not there."""
+    if os.path.isdir(folder):
+        return folder
+    m = re.search(r"(g\d{2}/[^/]+/seed_\d+)/?$", folder)
+    moved = os.path.join(run_dir, m[1]) if m else folder
+    if not os.path.isdir(moved):
+        raise FileNotFoundError(f"episode folder {folder} not found, nor {moved}")
+    return moved
+
+
+def build(state, run_dir, firm, g):
+    """(None, messages, current id) for one case: the writer's prompt as the loop builds it now, from the run's state
+    and the episodes the recorded turn's digests came from; refused when its market rules or current instructions
+    differ from the recorded prompt's."""
+    record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
+    recorded = dict((h, b) for h, b in sections(record["attempts"][0]["messages"][0]["content"]) if h)
+    spec, fs = state.spec, state.firms[firm]
+    role, seat = firm.split("_")[0], int(firm.split("_")[1])
+    current = next(d["version"] for d in record["digests_from"] if d["current"])
+    eps = [(d["version"], load_episode(_folder(run_dir, folder))) for d in record["digests_from"]
+           for folder in d["episodes"]]
+    dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
+    digests = [(vid, build_digest(ep, ep.id_of(role, seat), dcfg), ep.seed) for vid, ep in eps]
+    rules = rules_text(eps[0][1], eps[0][1].id_of(role, seat))
+    history = lineage.FirmState(versions=[v for v in fs.versions if v.generation < g]).history(
+        lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
+    prompt = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
+                      max_prompts=spec["max_prompts"], role=role, seeds=spec["seeds_per_generation"],
+                      margin=spec["margin"], margin_in_se=spec["margin_in_se"])
+    rebuilt = dict((h, b) for h, b in sections(prompt[0]["content"]) if h)
+    for head in ("MARKET RULES (what your firm's agent reads)", CURRENT):
+        if rebuilt.get(head) != recorded.get(head):
+            raise ValueError(f"{firm} g{g}: the rebuilt prompt's section {head!r} differs from the recorded one")
+    return None, prompt, current
 
 
 def cases(state, run_dir):
@@ -355,7 +400,8 @@ def labelled(text, state, firm, g, current):
         ks = [str(k) for k, v, _, _ in eps if v == vid]
         index.append(f"- Episodes {', '.join(ks)}: {name[vid]} ({part[vid]}).")
     for k, vid, is_cur, body in eps:
-        old = f"== EPISODE {k}: VERSION {vid}{f' ({CURRENT})' if is_cur else ''} ==\n\n{body}"
+        head = re.search(rf"== EPISODE {k}(?: \(SEED \d+\))?: VERSION {vid}(?: \({re.escape(CURRENT)}\))? ==", text)[0]
+        old = f"{head}\n\n{body}"
         new = (f"== EPISODE {k} OF {n}: {name[vid].upper()} ({part[vid].upper()}) ==\n\n{body}\n\n"
                f"== END OF EPISODE {k} ({name[vid].upper()}) ==")
         if text.count(old) != 1:
@@ -410,12 +456,13 @@ def two_versions(text, state, firm, g, current):
     vids = {v for _, v, _, _ in episodes(text)}
     history = lineage.FirmState(versions=[v for v in state.firms[firm].versions if v.generation < g]).history()
     mp = state.spec["max_prompts"]
-    full = versions_text(history, current, mp, keep=vids)
+    full = versions_text(history, current, mp, keep=vids, arm=state.spec["arm"])
     if text.count(full) != 1:
         raise ValueError(f"{firm} g{g}: the versions section is not found once")
     shown = [v for v in history if v["id"] in vids | {current}]
     left = [str(v["id"]) for v in history if v["id"] not in vids | {current}]
-    body = versions_text(shown, current, mp, keep=vids)
+    body = versions_text(shown, current, mp, keep=vids, arm=state.spec["arm"])
+    body = body.replace(lineage_text(shown, current), lineage_text(history, current), 1)  # the whole lineage
     note = (f"(Only the versions your firm's agent followed in the episodes below are shown. Versions "
             f"{', '.join(left)} are left out; their tests are still listed below.)")
     return text.replace(full, body.replace(DIFF_KEY, DIFF_KEY + "\n" + note, 1))

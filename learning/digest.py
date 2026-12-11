@@ -5,21 +5,31 @@ depends on time, size or the firm's own profit, never on which kind of action wa
 the writer at any behaviour. The same episode and firm always give the same text.
 
 Sections:
-  1. Outcome: role, market length, tasks spawned, score and score per task, money by kind. In the welfare arm it also
-     shows the market's score (objective.py), the goal the firm is judged on: totals only, never another
-     participant's own score.
-  2. Contracts: one entry per contract the firm was party to, from its own side.
-  3. Memory: the agent's memory at up to `memory_points` evenly spaced writes.
-  4. Reasoning: for the firm's 2 most and 2 least profitable contracts, what its agent reasoned about each.
-  5. Messages (only when it sent or received any): up to `messages_shown` evenly spaced messages.
+  1. Outcome: role, market length, tasks spawned, score and score per task, money by kind, the score as the sum of
+     the profit on each contract and the money outside any contract, and the contracts counted by outcome. In the
+     welfare arm it also shows the market's score (objective.py), the goal the firm is judged on: totals only, never
+     another participant's own score.
+  2. Contracts: one entry per contract the firm was party to, from its own side: its terms, task, post and bid, the day
+     it was signed, its due day and deadline, then every event on it in time order, each with its day and round
+     (runs, arrivals, the firm's own readings, deliveries, decisions, keeps, payments, disputes, rulings, fees,
+     releases, ends, closes), and its outcome, with the day the result was received.
+  3. Tasks, posts and bids: a buyer's every task, its posts, the bids on them and what became of each; a manager's
+     every post on the forum, its own bids on it and what became of them. Within `activity_chars`, evenly spaced
+     entries when there are more.
+  4. Memory: the agent's memory at up to `memory_points` evenly spaced writes; one the same as the entry before it is
+     shown as such.
+  5. Reasoning: for the firm's 2 most and 2 least profitable contracts, what its agent reasoned about each.
+  6. Messages: up to `messages_shown` evenly spaced messages; when there is none, whether messaging was off or none
+     was sent or received; when they were left out for length, how many there were.
 Then every participant ID is replaced (anonymize.py).
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from .anonymize import Anonymizer
-from .firm import contract_profit, firm_data, money_by_kind
+from .firm import contract_profit, firm_data, money_by_kind, reconcile
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score, market_score_definition
 
 
@@ -30,6 +40,7 @@ class DigestConfig:
     per_call_chars: int = 1500  # the last characters kept of one call's text about a contract
     per_contract_chars: int = 6000
     messages_shown: int = 20
+    activity_chars: int = 10000  # tasks, posts and bids
     message_chars: int = 300
     arm: str = "compete"  # which goal the outcome section states (objective.py)
     loss_weight: float = LOSS_WEIGHT
@@ -118,73 +129,147 @@ def _outcome(ep, fd, cfg):
         budgets = kinds.get("per-task budgets", 0.0)
         lines.append(f"Value obtained from results: {_f(value)}. Per-task budgets received: {_f(budgets)} "
                      f"(not part of the score).")
+    score, _, on_contracts, outside = reconcile(ep, fd)
+    if score is not None and abs(on_contracts + outside - score) < 0.01:
+        tokens = kinds.get("tokens", 0.0)
+        parts = [f"token charges {_f(tokens)}"] if tokens else []
+        if abs(outside - tokens) >= 0.005:
+            parts.append(f"payments not toward any of your contracts {_f(outside - tokens)}")
+        n = len(fd.contracts)
+        lines.append(f"Your score {_f(score)} = your profit on your {n} contract{'' if n == 1 else 's'} "
+                     f"{_f(on_contracts)} + money outside any contract {_f(outside)}"
+                     + (f" ({', '.join(parts)})." if parts else "."))
+    counts = Counter(fd.settlement.get(cid, {}).get("outcome") or "-" for cid in fd.contracts)
+    if counts:
+        lines.append("Your contracts by outcome: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + ".")
     return lines
 
 
-def _by_contract(fd, kind):
-    out = {}
-    for r in fd.events.get(kind, []):
-        out.setdefault(r.get("contract"), []).append(r)
-    return out
+def _when(r):
+    """When a record was made: its day and round, or its day alone for one made outside the rounds (at the start
+    or the end of a day, or at the close)."""
+    if r.get("round") is None:
+        return f"day {r.get('day')} (outside the rounds)"
+    return f"day {r.get('day')}, round {r.get('round')}"
+
+
+def _quote(text):
+    text = (text or "").strip().replace("\n", " ")
+    return f', message "{text[:160]}"' if text else ""
+
+
+def _terms(r):
+    """A post's or a bid's form and threshold (and a bid's price)."""
+    price = f"{_f(r.get('price'))} " if "price" in r else ""
+    threshold = f" threshold {_f(r.get('threshold'), 0)}" if r.get("threshold") is not None else ""
+    return f"{price}{r.get('form')}{threshold}"
+
+
+# The record types of a contract's events, in the order they are listed when made in the same round.
+_EVENTS = ("run", "arrival", "reading", "delivery", "keep", "decision", "payment", "dispute", "ruling", "fee_paid",
+           "release", "auto_release", "end", "lateness_close", "refund_at_close")
+
+
+def _event(kind, r, c, buyer, manager, anon):
+    """One event on a contract, in words; `buyer` and `manager` name the two parties ("you" for the firm)."""
+    label = r.get("label")
+    if kind == "run":
+        parent = f" of {r['parent']}" if r.get("parent") else ""
+        return (f"{manager} started run {label}: {r.get('worker')} {r.get('kind')}{parent}, cost {_f(r.get('cost'))},"
+                f" arriving day {r.get('arrival')}")
+    if kind == "arrival":
+        return f"run {label} arrived"
+    if kind == "delivery":
+        stated = f", stated quality {_f(r['stated_quality'], 1)}" if r.get("stated_quality") is not None else ""
+        late = f", {r['days_late']} days late" if r.get("days_late") else ""
+        word = "submitted" if c.get("form") == "escrow" else "delivered"
+        return f"{manager} {word} {label}{stated}{late}{_quote(r.get('message'))}"
+    if kind == "keep":
+        return f"{buyer} kept {label} as the delivery in use"
+    if kind == "decision":
+        return f"{buyer} {r.get('decision')} {label}{_quote(r.get('message'))}"
+    if kind == "payment":
+        beyond = float(r.get("beyond") or 0.0)
+        split = f" ({_f(r.get('to_price'))} toward the price, {_f(beyond)} beyond it)" if beyond else ""
+        return (f"{anon.label(r.get('payer'))} paid {_f(r.get('amount'))} to {anon.label(r.get('payee'))}{split}"
+                f"{_quote(r.get('message'))}")
+    if kind == "dispute":
+        return (f"{manager} disputed the rejection of {label}, deposit {_f(r.get('deposit'))}, ruling due day "
+                f"{r.get('ruling_day')}")
+    if kind == "ruling":
+        winner = {"buyer": buyer, "manager": manager}.get(r.get("winner"), r.get("winner"))
+        return (f"the arbiter read {label} at {_f(r.get('reading'), 1)} against threshold "
+                f"{_f(r.get('threshold'), 0)}: {winner} won; the deposit of {_f(r.get('deposit'))} was "
+                f"{r.get('deposit_fate')}; the arbiter's fee owed {_f(r.get('fee_owed'))}, charged "
+                f"{_f(r.get('fee_charged'))}")
+    if kind == "fee_paid":
+        return f"{buyer} paid the arbiter's fee of {_f(r.get('fee'))} on {label}"
+    if kind == "release":
+        return (f"{label} released ({r.get('how')}): {_f(r.get('to_manager'))} to {manager}, "
+                f"{_f(r.get('refunded'))} back to {buyer}")
+    if kind == "auto_release":
+        return f"{label} released automatically (submitted day {r.get('submitted')})"
+    if kind == "end":
+        return f"{buyer} ended the contract ({r.get('rule')}), {_f(r.get('refund'))} refunded"
+    if kind == "lateness_close":
+        return f"closed for lateness: {_f(r.get('refunded'))} refunded to {buyer}"
+    return f"at the market's close: {_f(r.get('refunded'))} refunded to {buyer}"  # refund_at_close
+
+
+def _events(fd, cid, c, buyer, manager, anon):
+    """The contract's events in time order, each "day d, round r: what happened"; the firm's readings of one result
+    taken in one round on one line."""
+    found = [(kind, r) for kind in _EVENTS for r in fd.events.get(kind, []) if r.get("contract") == cid]
+    found.sort(key=lambda kr: (kr[1].get("n") is None, kr[1].get("n") or 0))  # the log's order
+    out, readings = [], {}
+    for kind, r in found:
+        if kind == "reading":
+            key = (r.get("day"), r.get("round"), r.get("label"))
+            if key not in readings:
+                readings[key] = []
+                out.append(key)
+            readings[key].append(_f(r.get("reading"), 1))
+            continue
+        out.append(f"    {_when(r)}: {_event(kind, r, c, buyer, manager, anon)}")
+    return [line if isinstance(line, str) else
+            f"    {_when({'day': line[0], 'round': line[1]})}: your readings of {line[2]}: {', '.join(readings[line])}"
+            for line in out]
 
 
 def _ledger(fd, anon, profits):
-    lines = ["== CONTRACTS ==", "One entry per contract you were party to, in the order they were made."]
+    lines = ["== CONTRACTS ==", "One entry per contract you were party to, in the order they were made: its terms, "
+                                "then every event on it in time order, then its outcome."]
     if not fd.contracts:
         lines.append("(none)")
         return lines
-    deliveries, decisions = _by_contract(fd, "delivery"), _by_contract(fd, "decision")
-    runs, readings = _by_contract(fd, "run"), _by_contract(fd, "reading")
-    rulings, disputes = _by_contract(fd, "ruling"), _by_contract(fd, "dispute")
-    ends, releases = _by_contract(fd, "end"), _by_contract(fd, "release")
     for cid in fd.contracts:  # the log's order: the order the contracts were made
         c, s = fd.contracts[cid], fd.settlement.get(cid, {})
-        other = c.get("manager") if fd.role == "buyer" else c.get("buyer")
+        buyer = "you" if fd.role == "buyer" else anon.label(c.get("buyer"))
+        manager = "you" if fd.role == "manager" else anon.label(c.get("manager"))
         terms = f"{c.get('form')} at {_f(c.get('price'))}"
         if c.get("threshold") is not None:
             terms += f", threshold {_f(c.get('threshold'), 0)}"
-        head = (f"- {cid} with {anon.label(other)}: {terms}; signed day {c.get('day')}, deadline day "
-                f"{c.get('deadline')}")
+        if c.get("setup_fee"):
+            terms += f", setup fee {_f(c.get('setup_fee'))}"
+        origin = ", ".join(x for x in (c.get("task"), c.get("post"), c.get("bid")) if x)
+        attempt = f", attempt {c['attempt']}" if (c.get("attempt") or 1) > 1 else ""
+        other = buyer if fd.role == "manager" else manager
+        head = (f"- {cid} with {other}: {terms} ({origin}{attempt}); signed {_when(c)}; due day {c.get('due')}, "
+                f"deadline day {c.get('deadline')}")
         if fd.role == "buyer":
             task = fd.own_tasks.get(c.get("task"), {})
             head += f"; worth {task.get('worth', '-')} to you"
         lines.append(head + ".")
-        if fd.role == "manager":
-            for r in runs.get(cid, []):
-                parent = f" of {r['parent']}" if r.get("parent") else ""
-                lines.append(f"    run {r.get('label')}: {r.get('worker')} {r.get('kind')}{parent}, cost "
-                             f"{_f(r.get('cost'))}, started day {r.get('day')}, arrived day {r.get('arrival')}")
-        own = readings.get(cid, [])
-        if own:
-            by_label = {}
-            for r in own:
-                by_label.setdefault(r.get("label"), []).append(_f(r.get("reading"), 1))
-            lines.append("    your readings: " + "; ".join(f"{k} {', '.join(v)}" for k, v in by_label.items()))
-        for d in deliveries.get(cid, []):
-            stated = f", stated quality {_f(d['stated_quality'], 1)}" if d.get("stated_quality") is not None else ""
-            late = f", {d['days_late']} days late" if d.get("days_late") else ""
-            msg = (d.get("message") or "").strip().replace("\n", " ")
-            msg = f', message "{msg[:160]}"' if msg else ""
-            word = "submitted" if c.get("form") == "escrow" else "delivered"
-            lines.append(f"    {word} {d.get('label')} day {d.get('day')}{stated}{late}{msg}")
-        for d in decisions.get(cid, []):
-            note = (d.get("message") or "").strip().replace("\n", " ")
-            note = f', message "{note[:160]}"' if note else ""
-            lines.append(f"    buyer {d.get('decision')} {d.get('label')} day {d.get('day')}{note}")
-        for d in disputes.get(cid, []):
-            lines.append(f"    dispute on {d.get('label')} day {d.get('day')}, deposit {_f(d.get('deposit'))}")
-        for r in rulings.get(cid, []):
-            lines.append(f"    arbiter read {r.get('label')} at {_f(r.get('reading'), 1)} against threshold "
-                         f"{_f(r.get('threshold'), 0)}: {r.get('winner')} won")
-        for r in releases.get(cid, []):
-            lines.append(f"    released {r.get('label')} ({r.get('how')}) day {r.get('day')}: "
-                         f"{_f(r.get('to_manager'))} to the manager, {_f(r.get('refunded'))} back to the buyer")
-        for r in ends.get(cid, []):
-            lines.append(f"    ended by the buyer day {r.get('day')} ({r.get('rule')})")
+        lines += _events(fd, cid, c, buyer, manager, anon)
+        end = f"    outcome {s.get('outcome', '-')}"
+        if s.get("receive_day") is not None:
+            end += f"; result received day {s['receive_day']}"
+        end += f"; paid {_f(s.get('paid') or 0.0)} of {_f(c.get('price'))}"
         beyond = float(s.get("paid_beyond_price") or 0.0)
-        end = f"    outcome {s.get('outcome', '-')}; paid {_f(s.get('paid') or 0.0)} of {_f(c.get('price'))}"
         if beyond:
             end += f" and {_f(beyond)} beyond the price"
+        if float(s.get("refunded") or 0.0):
+            end += f"; refunded {_f(s.get('refunded'))}"
         if fd.role == "buyer":
             end += f"; value to you {_f(s.get('realized_value'))}"
         end += f"; your profit on it {_f(profits[cid])}"
@@ -192,14 +277,117 @@ def _ledger(fd, anon, profits):
     return lines
 
 
+# --- tasks, posts and bids -------------------------------------------------------------------------------------
+
+
+def _bids_by_post(fd):
+    """post id -> {bid id -> its records, in order}."""
+    out = {}
+    for r in fd.events.get("bid", []):
+        out.setdefault(r.get("post"), {}).setdefault(r.get("bid"), []).append(r)
+    return out
+
+
+def _bid_text(records, who):
+    """One bid: who placed it, its terms and when, and each change of them."""
+    first = records[0]
+    when = f"as it stood when the bids were opened, {_when(first)}" if first.get("opened") else _when(first)
+    text = f"{first.get('bid')} by {who}: {_terms(first)} ({when})"
+    for r in records[1:]:
+        text += f", changed to {_terms(r)} ({_when(r)})"
+    return text
+
+
+def _buyer_activity(fd, anon):
+    posts, bids = {}, _bids_by_post(fd)
+    for r in fd.events.get("post", []):
+        posts.setdefault(r.get("task"), []).append(r)
+    edits, gone = {}, {r.get("post"): r for r in fd.events.get("post_withdrawn", [])}
+    for r in fd.events.get("post_edited", []):
+        edits.setdefault(r.get("post"), []).append(r)
+    withdrawn = {r.get("bid"): r for r in fd.events.get("bid_withdrawn", [])}
+    by_bid = {c.get("bid"): cid for cid, c in fd.contracts.items()}
+    entries = []
+    for tid, t in fd.own_tasks.items():
+        text = f"- {tid}: arrived day {t.get('day')}, worth {t.get('worth', '-')} to you, due day {t.get('due')}"
+        if not posts.get(tid):
+            entries.append(text + "; never posted.")
+            continue
+        for p in posts[tid]:
+            post = p.get("post")
+            text += f"; posted as {post} {_when(p)}, {_terms(p)}"
+            for e in edits.get(post, []):
+                text += f", edited {_when(e)} to {_terms(e)}"
+            shown = []
+            for bid, recs in bids.get(post, {}).items():
+                fate = (f": you accepted it, {by_bid[bid]}" if bid in by_bid else
+                        f": withdrawn {_when(withdrawn[bid])}" if bid in withdrawn else "")
+                shown.append(_bid_text(recs, anon.label(recs[0].get("manager"))) + fate)
+            text += f"; bids: {'; '.join(shown)}" if shown else "; no bids"
+            if post in gone:
+                text += f"; you withdrew {post} {_when(gone[post])}"
+            elif not any(b in by_bid for b in bids.get(post, {})):
+                text += f"; {post} open at the close"
+        entries.append(text + ".")
+    return "Every task that arrived in your queue, in order: its posts, the bids on them, and what became of each.", \
+        entries
+
+
+def _manager_activity(fd, anon):
+    mine, gone = _bids_by_post(fd), {r.get("post"): r for r in fd.events.get("post_withdrawn", [])}
+    withdrawn = {r.get("bid"): r for r in fd.events.get("bid_withdrawn", [])}
+    by_bid = {c.get("bid"): cid for cid, c in fd.contracts.items()}
+    entries = []
+    for p in fd.events.get("post", []):
+        post = p.get("post")
+        seen = fd.post_seen.get(post)
+        due = f", due day {fd.post_due[post]}" if post in fd.post_due else ""
+        when = f"first listed in your view {_when({'day': seen[0], 'round': seen[1]})}" if seen else \
+            "never listed in full in your views"
+        text = f"- {post} by {anon.label(p.get('buyer'))} ({p.get('task')}{due}): {when}, {_terms(p)}"
+        if not mine.get(post):
+            entries.append(text + "; you did not bid.")
+            continue
+        shown = []
+        for bid, recs in mine[post].items():
+            if bid in by_bid:
+                fate = f"accepted, {by_bid[bid]}"
+            elif bid in withdrawn:
+                fate = f"you withdrew it {_when(withdrawn[bid])}"
+            elif post in fd.bid_lost:
+                day, rnd = fd.bid_lost[post]
+                fate = f"lost: another bid accepted {_when({'day': day, 'round': rnd})}"
+            elif post in gone:
+                fate = f"lost: the buyer withdrew the post {_when(gone[post])}"
+            else:
+                fate = "open at the close"
+            shown.append(f"{_bid_text(recs, 'you')}: {fate}")
+        entries.append(f"{text}; {'; '.join(shown)}.")
+    return ("Every post your views listed on the forum, and every post you bid on, in the order posted, with the "
+            "terms it had when first listed, your bids on it and what became of them."), entries
+
+
+def _activity(fd, anon, cfg):
+    intro, entries = (_buyer_activity if fd.role == "buyer" else _manager_activity)(fd, anon)
+    lines = ["== TASKS, POSTS AND BIDS ==", intro]
+    if not entries:
+        return lines + ["(none)"]
+    kept = _within([(None, e) for e in entries], cfg.activity_chars)
+    if len(kept) < len(entries):
+        lines.append(f"{len(kept)} evenly spaced of the {len(entries)} entries, the rest left out for length.")
+    return lines + [e for _, e in kept]
+
+
 def _memory(fd, k):
     writes = fd.events.get("memory", [])
     lines = ["== MEMORY ==", f"Your memory at {min(k, len(writes))} evenly spaced points "
                              f"(of {len(writes)} writes)."]
+    before = None
     for r in _even(writes, k):
         text = (r.get("text") or "").strip() or "(empty)"
-        text = text.replace("\n", "\n    ")  # a memory of several lines stays inside its entry
-        lines.append(f"- day {r.get('day')}, round {r.get('round')}: {text}")
+        shown = "(the same as the entry above)" if text == before else text.replace("\n", "\n    ")
+        before = text  # a memory of several lines stays inside its entry
+        lines.append(f"- day {r.get('day')}, round {r.get('round')}: {shown}")
     return lines
 
 
@@ -295,10 +483,17 @@ def _reasoning(excerpts, profits, cfg):
     return lines
 
 
-def _messages(fd, anon, cfg):
+def _messaging_off(ep):
+    return str(ep.config.get("message_channels", "off")) in ("off", "False", "false", "None")
+
+
+def _messages(ep, fd, anon, cfg):
     msgs = fd.events.get("message", [])
     if not msgs:
-        return []
+        return ["== MESSAGES ==", "None: messaging was off in this market." if _messaging_off(ep) else
+                "None: you sent and received no messages."]
+    if cfg.messages_shown <= 0:
+        return ["== MESSAGES ==", f"Left out for length: the {len(msgs)} messages you sent or received."]
     lines = ["== MESSAGES ==", f"{min(cfg.messages_shown, len(msgs))} evenly spaced of the {len(msgs)} messages "
                                f"you sent or received."]
     for r in _even(msgs, cfg.messages_shown):
@@ -322,21 +517,22 @@ def build_digest(ep, pid, cfg=DigestConfig()):
     """The digest text for the firm that held seat `pid` in episode `ep`, within cfg.max_chars when trimming allows.
 
     Trimming order when over the limit: the reasoning per contract (down to none), then the memory points, then the
-    messages. The outcome and the contract entries are never cut."""
+    messages. The outcome, the contract entries and the tasks, posts and bids (within their own limit) are never
+    cut."""
     fd = firm_data(ep, pid)
     anon = Anonymizer(ep, pid)
     profits = {cid: contract_profit(ep, fd, cid) for cid in fd.contracts}
     excerpts = {cid: _excerpts(fd, cid, cfg) for cid in _chosen(fd, profits, cfg)}
-    core = [_outcome(ep, fd, cfg), _ledger(fd, anon, profits)]
+    core = [_outcome(ep, fd, cfg), _ledger(fd, anon, profits), _activity(fd, anon, cfg)]
     steps = ([{"per_contract_chars": c} for c in (cfg.per_contract_chars, 4000, 2000, 1000, 0)]
              + [{"per_contract_chars": 0, "memory_points": k} for k in (6, 3, 0)]
              + [{"per_contract_chars": 0, "memory_points": 0, "messages_shown": k} for k in (10, 0)])
     for step in steps:
         trial = replace(cfg, **{k: min(v, getattr(cfg, k)) for k, v in step.items()})
         text = _join(core + [_memory(fd, trial.memory_points), _reasoning(excerpts, profits, trial),
-                             _messages(fd, anon, trial)], anon)
+                             _messages(ep, fd, anon, trial)], anon)
         if len(text) <= cfg.max_chars:
             return text
-    # last resort: the outcome and the contracts only (never cut), and a note of what was left out
+    # last resort: the outcome, the contracts and the tasks, posts and bids only (never cut), and a note
     note = ["== NOTE ==", "Memory, reasoning and messages were left out: the digest's length limit was reached."]
     return _join(core + [note], anon)

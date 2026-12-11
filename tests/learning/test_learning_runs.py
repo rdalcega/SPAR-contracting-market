@@ -175,7 +175,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"}
     with pytest.raises(ValueError, match="started with in writer_prompt; .*as diffs.*commit fffbaba"):
         check_resume(before_diffs, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-10'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-10b'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
 
 
@@ -594,7 +594,7 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
 def test_a_retry_that_would_outgrow_the_writers_context_is_not_sent_and_the_firm_keeps_its_version():
     calls = []
     complete = lambda m: calls.append(m) or "x" * 9_000  # an unusable reply of about 3,000 tokens
-    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=4_000,
+    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=5_000,
                reply_tokens=1_000, role="buyer")  # the first prompt fits; with that reply added, the retry does not
     assert len(calls) == 1 and not r.ok and "would not fit the writer's context" in r.attempts[-1]["why"]
 
@@ -720,12 +720,14 @@ def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versi
     assert [(vid, len(folders)) for vid, folders in plan] == [(1, 8)] and set(plan[0][1]) == set(fs.pool)
     assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8 and ": VERSION 2 ==" not in text
     assert not any(folder in text for folder in fs.rival_pool)
-    tests = text.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0]
+    tests = text.split("== TESTS BETWEEN VERSIONS ==")[1].split("== NOTES ON READING")[0]
     assert "version 1 (challenger) against version 0 (incumbent): challenger kept." in tests
     assert "version 2 (challenger) against version 1 (incumbent): challenger not kept." in tests
-    outside_digests = text.split("== EPISODE 1:")[0] + text.split("== REQUEST ==")[1]
-    for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "seed", "coin", "measure", "chance",
-                 "random", "probab"):
+    outside_digests = text.split("== EPISODE 1")[0] + text.split("== REQUEST ==")[1]
+    # no number from any test, no keep rule and no word of a coin ("seed" and "random" are about the plays and the
+    # digests' draw, said the same in every arm)
+    for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "on each seed", "coin", "measure",
+                 "probab", "above 0"):
         assert word not in outside_digests.lower(), word
 
 
@@ -763,11 +765,14 @@ def test_the_writer_sees_other_versions_as_diffs_and_the_current_one_last_before
     fs = firm_after_two_tests()
     _, text = writer_prompt(tmp_path, "compete", fs)
     versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
-    assert '-- VERSION 2 (written for generation 2) --\n@ after "Test each result.":\n+ Bid low.\n(1 other' in versions
+    assert ('-- VERSION 2 (written for generation 2; tested in generation 2 against version 1: not kept, measured '
+            'effect -0.125 per task (standard error 0.200, 8 seeds)) --\n@ after "Test each result.":\n+ Bid low.\n'
+            '(1 other') in versions
     assert "a line starting \"- \" is removed from the current instructions there" in versions
     again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
     assert again == fs.version(1).text and text.rindex("== EPISODE 8:") < text.index(f"== {AGAIN} ==")
-    assert "repeated just above (17 characters)" in request and "change, add or remove any lines" in request
+    assert "repeated just above (17 characters, 2983 under the limit)" in request
+    assert "change, add or remove any lines" in request
     assert "verbatim" not in request and "copy each line you keep exactly" in request
 
 
@@ -782,14 +787,15 @@ def test_the_cap_on_versions_shown_never_drops_the_current_one(tmp_path):
     versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
     current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS ==")[1].split("== VERSIONS OF")[0]
     assert fs.version(3).text in current and fs.version(3).text not in versions  # pointed to, not repeated
-    assert "-- VERSION 3 (written for generation 3): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --" in versions
+    assert ("-- VERSION 3 (written for generation 3; tested in generation 3 against version 0: kept, measured effect "
+            "+0.100 per task (standard error 0.100, 8 seeds)): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --") in versions
     shown = [5, 6, 7, 8, 9, 10, 11]  # the 7 newest besides the current one, under the default cap of 8
     for v in fs.versions[1:]:
         assert (f"+ Rule {v.id}: " in versions) == (v.id in shown)
         assert (v.rationale in versions) == (v.id in shown or v.id == 3)
     assert "(The oldest versions are left out: 0, 1, 2, 4. Their tests are still listed below.)" in versions
     _, small = writer_prompt(tmp_path, "compete", fs, max_prompts=1)
-    assert "left out: 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11." in small and "VERSION 3 (written for generation 3)" in small
+    assert "left out: 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11." in small and "VERSION 3 (written for generation 3;" in small
     for t in (text, small):  # every test is still listed
         assert t.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0].count("(challenger)") == 11
     fs.versions[11].kept, fs.current, fs.rival = True, 11, 3  # version 11 then beat the old version 3

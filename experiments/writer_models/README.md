@@ -85,11 +85,11 @@ filter. After a GPT review of that draft:
 - Give one uniform record per contract: due day, deadline, day and round of every event, receipt, readings by who took
   them, outcome.
 - List every task, post and bid and what became of it.
-- Collapse exact duplicate idle turns and memory snapshots.
+- Collapse exact duplicate memory snapshots.
 - State the process: what the effect is, the seeds, the keep rule, what the next revision is tested against, how the
   digests are chosen, what happens to the reply.
 - Say how characters are counted, the headroom, and that an over-limit reply cannot be used.
-- Say who the other participants are, and that labels are per episode.
+- Say who the other participants are, and that a label such as "Buyer 1" names the same firm in every episode.
 - Say that excerpts are verbatim and truncated.
 - Say who wrote each earlier rationale and when.
 - Name the deliverable in the opening.
@@ -106,3 +106,33 @@ filter. After a GPT review of that draft:
 - Choosing excerpts by decision type.
 - Line numbers or per-line counts in the text to edit.
 - Anything already present.
+
+All 13 kept changes were built (prompt layout 2026-12-10b). Two corrections came while building them:
+- Labels go by seat order, so "Buyer 1" is the same firm in every episode, not only within one.
+- The digest had to be cut back to what the firm's agent saw. Buyers see bids only from the post's opening, in their
+  state at that moment. Managers see the posts their own views listed or that they bid on.
+
+## Round 2: the same cycle on the new prompt
+
+`run.py main` rebuilt the same 10 cases from r70's recorded episodes with the new digests and prompt, checked that the
+rules and the current instructions match the recorded prompt, and ran the same writers, judge and questions.
+Results: `results/main_r2/` (notional cost $65).
+
+| | Haiku | Sonnet | Opus | Fable judge |
+|---|---|---|---|---|
+| Usable (after one retry) | 10/10 | 10/10 | 10/10 | 10/10 |
+| Over the cap on the first reply | 1 | 5 | 6 | 1 |
+| Judge's rank: 1st / 2nd / 3rd | 0 / 2 / 8 | 0 / 8 / 2 | 10 / 0 / 0 | - |
+| New lines: from the other shown version / an older version / new | 35 / 12 / 35 | 7 / 4 / 25 | 14 / 6 / 65 | 13 / 4 / 123 |
+
+Caveats:
+- The round-2 prompts were built before three fixes:
+  - sealed bids shown to buyers;
+  - managers' forum lists limited to what their views listed;
+  - the wording of what cancels out between firms.
+  So the buyers' digests may show bids still sealed, and the managers' lists posts their agent never saw listed.
+- The collapse of repeated memory snapshots found nothing to collapse in r70.
+- A bid made before its manager went out of business is still listed after that.
+
+The proposals are clustered in `results/main_r2/ideas_clustered.md` (67 ideas, 12 new). My verdicts, checked by
+Codex, are in `results/main_r2/verdicts.md`. The writers' opinions of the judge are in `results/main_r2/opinions.md`.

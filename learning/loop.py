@@ -115,7 +115,10 @@ def check_resume(started, spec):
                   "with (commit 0a1842f or earlier)") if "max_prompts" not in started else \
                  ("; this run was started before the writer's prompt showed other versions as diffs and repeated the "
                   "current instructions before the request (2026-12-10), and it does not resume under it: resume it "
-                  "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else ""
+                  "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else \
+                 ("; this run was started under an earlier layout of the writer's prompt and digests, and it does not "
+                  "resume under this one: resume it with the code it started with") \
+                 if started.get("writer_prompt") != now.get("writer_prompt") else ""
         raise ValueError(f"the spec differs from the one this run started with in {', '.join(changed)}; a resume "
                          f"may change only {', '.join(RESUMABLE)}{before}")
 
@@ -306,12 +309,14 @@ def _write(spec, state, g, writer_factory, tracker, save):
         fs = state.firms[firm_key(firm)]
         plan = _digest_plan(spec, fs, g, firm_key(firm))
         eps = [(vid, load_episode(folder)) for vid, folders in plan for folder in folders]
-        digests = [(vid, build_digest(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]
+        digests = [(vid, build_digest(ep, ep.id_of(*firm), dcfg), ep.seed) for vid, ep in eps]
         rules = rules_text(eps[0][1], eps[0][1].id_of(*firm))
         current = fs.version(fs.current).text
-        result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
+        history = fs.history(lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
+        result = revise(writer_factory(firm, g, tracker), rules, history, fs.current, digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
-                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
+                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
+                        seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"])
         _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,

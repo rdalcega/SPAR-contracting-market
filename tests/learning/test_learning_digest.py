@@ -35,10 +35,12 @@ def test_every_contract_of_the_firm_has_an_entry_with_its_profit(episodes):
 def test_the_digest_holds_its_sections_in_order(episodes):
     for name, folder, pid in cases(episodes):
         text = build_digest(load_episode(folder), pid)
-        heads = ["== OUTCOME ==", "== CONTRACTS ==", "== MEMORY ==", "== REASONING ABOUT YOUR BEST AND WORST"]
+        heads = ["== OUTCOME ==", "== CONTRACTS ==", "== TASKS, POSTS AND BIDS ==", "== MEMORY ==",
+                 "== REASONING ABOUT YOUR BEST AND WORST", "== MESSAGES =="]
         positions = [text.find(h) for h in heads]
         assert all(p >= 0 for p in positions) and positions == sorted(positions), (name, folder, pid)
-        assert ("== MESSAGES ==" in text) == name.endswith("_all"), (name, folder, pid)
+        # the messages section is always there, and says why it is empty
+        assert ("None: messaging was off in this market." in text) == name.endswith("_off"), (name, folder, pid)
 
 
 def test_reasoning_is_shown_for_the_best_and_worst_contracts_only(episodes):
@@ -122,3 +124,55 @@ def test_the_welfare_digest_states_the_market_score_and_no_other_participants_ow
             if row["id"] != pid and f"{row['score']:.2f}" not in own:
                 # another participant's own score appears only if it happens to equal a figure the firm sees
                 assert f"{row['score']:.2f}" not in market.split("== CONTRACTS ==")[0], (folder, pid)
+
+
+def test_the_score_is_shown_as_the_sum_of_the_contracts_profit_and_the_money_outside_them(episodes):
+    from learning.firm import reconcile
+    for _, folder, pid in cases(episodes):
+        ep = load_episode(folder)
+        score, _, on_contracts, outside = reconcile(ep, firm_data(ep, pid))
+        text = build_digest(ep, pid)
+        assert f"Your score {score:.2f} = your profit on your " in text, (folder, pid)
+        assert f" {on_contracts:.2f} + money outside any contract {outside:.2f}" in text, (folder, pid)
+
+
+def test_every_contract_event_is_dated_and_listed_in_time_order(episodes):
+    import re
+    for _, folder, pid in cases(episodes):
+        text = build_digest(load_episode(folder), pid, DigestConfig(max_chars=10**9))
+        ledger = text.split("== CONTRACTS ==")[1].split("== TASKS, POSTS AND BIDS ==")[0]
+        for entry in ledger.split("\n- ")[1:]:
+            events = [line.strip() for line in entry.split("\n")[1:] if line.startswith("    ")]
+            assert events[-1].startswith("outcome "), (folder, pid, entry)
+            days = []
+            for line in events[:-1]:
+                m = re.match(r"day (\d+)(, round \d| \(outside the rounds\))", line)
+                assert m, (folder, pid, line)
+                days.append(int(m[1]))
+            assert days == sorted(days), (folder, pid, entry)
+
+
+def test_every_task_or_post_and_every_own_bid_is_listed_with_its_fate(episodes):
+    for _, folder, pid in cases(episodes):
+        ep = load_episode(folder)
+        fd = firm_data(ep, pid)
+        text = build_digest(ep, pid, DigestConfig(max_chars=10**9, activity_chars=10**9))
+        section = text.split("== TASKS, POSTS AND BIDS ==")[1].split("== MEMORY ==")[0]
+        if fd.role == "buyer":
+            for tid in fd.own_tasks:
+                assert f"- {tid}: arrived day " in section, (folder, pid, tid)
+        else:
+            for r in fd.events.get("post", []):
+                assert f"- {r['post']} by " in section, (folder, pid, r["post"])
+            for r in fd.events.get("bid", []):
+                assert f"{r['bid']} by you: " in section, (folder, pid, r["bid"])
+
+
+def test_a_memory_entry_the_same_as_the_one_before_is_shown_as_such():
+    from learning.digest import _memory
+    from learning.firm import FirmData
+    writes = [{"text": t, "day": d, "round": 1} for d, t in enumerate(["A", "A", "B", "A"], 1)]
+    fd = FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0, events={"memory": writes})
+    lines = _memory(fd, 10)
+    assert lines[2:] == ["- day 1, round 1: A", "- day 2, round 1: (the same as the entry above)",
+                         "- day 3, round 1: B", "- day 4, round 1: A"]

@@ -47,13 +47,21 @@ class FirmState:
     def version(self, vid):
         return next(v for v in self.versions if v.id == vid)
 
-    def history(self):
+    def history(self, seeds_of=None):
         """Every version, oldest first, for the writer: its text and rationale in full and, for a challenger that
         was tested, the incumbent it was tested against (`parent`), whether it was kept, and the test's mean, standard
-        error and number of seeds."""
-        return [{"id": v.id, "generation": v.generation, "text": v.text, "rationale": v.rationale,
+        error and number of seeds. With seeds_of(generation) -> that generation's seeds, in order, a tested version
+        also gets `per_seed`: [(seed, its difference)], when there is one difference per seed (decide compares the
+        seeds in order and leaves out none unless a score is missing)."""
+        out = []
+        for v in self.versions:
+            h = {"id": v.id, "generation": v.generation, "text": v.text, "rationale": v.rationale,
                  "parent": v.parent, "kept": v.kept, "mean": v.mean, "se": v.se, "seeds": len(v.diffs)}
-                for v in self.versions]
+            if seeds_of is not None and v.kept is not None:
+                seeds = sorted(seeds_of(v.generation))
+                h["per_seed"] = list(zip(seeds, v.diffs)) if len(seeds) == len(v.diffs) else None
+            out.append(h)
+        return out
 
 
 def change(old, new, shown=2, chars=100):

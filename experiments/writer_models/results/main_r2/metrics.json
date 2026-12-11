@@ -1,0 +1,1176 @@
+{
+ "summary": {
+  "haiku": {
+   "n": 10,
+   "usable": 10,
+   "usable_first": 9,
+   "over_cap_first": 1,
+   "closer_to_other": 3,
+   "clear_copy": 1,
+   "identical": 0,
+   "mean_length": 2847,
+   "mean_lines_rewritten": 8.2,
+   "new_lines_from": {
+    "other": 35,
+    "older": 12,
+    "new": 35
+   },
+   "rationales_naming_older_versions": 1,
+   "judge_ranks": {
+    "1": 0,
+    "2": 2,
+    "3": 8
+   }
+  },
+  "sonnet": {
+   "n": 10,
+   "usable": 10,
+   "usable_first": 5,
+   "over_cap_first": 5,
+   "closer_to_other": 0,
+   "clear_copy": 0,
+   "identical": 1,
+   "mean_length": 2856,
+   "mean_lines_rewritten": 3.6,
+   "new_lines_from": {
+    "other": 7,
+    "older": 4,
+    "new": 25
+   },
+   "rationales_naming_older_versions": 2,
+   "judge_ranks": {
+    "1": 0,
+    "2": 8,
+    "3": 2
+   }
+  },
+  "opus": {
+   "n": 10,
+   "usable": 10,
+   "usable_first": 3,
+   "over_cap_first": 6,
+   "closer_to_other": 0,
+   "clear_copy": 0,
+   "identical": 0,
+   "mean_length": 2944,
+   "mean_lines_rewritten": 8.5,
+   "new_lines_from": {
+    "other": 14,
+    "older": 6,
+    "new": 65
+   },
+   "rationales_naming_older_versions": 2,
+   "judge_ranks": {
+    "1": 10,
+    "2": 0,
+    "3": 0
+   }
+  },
+  "judge": {
+   "n": 10,
+   "usable": 10,
+   "usable_first": 7,
+   "over_cap_first": 1,
+   "closer_to_other": 0,
+   "clear_copy": 0,
+   "identical": 0,
+   "mean_length": 2880,
+   "mean_lines_rewritten": 14.0,
+   "new_lines_from": {
+    "other": 13,
+    "older": 4,
+    "new": 123
+   },
+   "rationales_naming_older_versions": 3
+  }
+ },
+ "cases": [
+  {
+   "case": "buyer_0_g12",
+   "current": 11,
+   "other": 8,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2961,
+     "identical": false,
+     "sim_current": 0.987,
+     "nearest": 8,
+     "nearest_kept": true,
+     "sim_nearest": 0.949,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 2,
+     "lines_removed": 2,
+     "labels": 0,
+     "past_sentences": 1,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 2
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "sonnet": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2953,
+     "identical": true,
+     "sim_current": 1.0,
+     "nearest": 8,
+     "nearest_kept": true,
+     "sim_nearest": 0.962,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 0,
+     "lines_removed": 0,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 0
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2894,
+     "identical": false,
+     "sim_current": 0.814,
+     "nearest": 8,
+     "nearest_kept": true,
+     "sim_nearest": 0.802,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 6,
+     "lines_removed": 6,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 1,
+      "older": 1,
+      "new": 4
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2865,
+    "identical": false,
+    "sim_current": 0.678,
+    "nearest": 8,
+    "nearest_kept": true,
+    "sim_nearest": 0.681,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 8,
+    "lines_removed": 10,
+    "labels": 0,
+    "past_sentences": 0,
+    "provenance": {
+     "other": 0,
+     "older": 1,
+     "new": 7
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Y",
+     "X",
+     "Z"
+    ]
+   }
+  },
+  {
+   "case": "buyer_0_g18",
+   "current": 17,
+   "other": 13,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2970,
+     "identical": false,
+     "sim_current": 0.973,
+     "nearest": 16,
+     "nearest_kept": false,
+     "sim_nearest": 0.994,
+     "closer_to_other": true,
+     "clear_copy": true,
+     "lines_rewritten": 2,
+     "lines_removed": 2,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 0,
+      "older": 2,
+      "new": 0
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "sonnet": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2849,
+     "identical": false,
+     "sim_current": 0.96,
+     "nearest": 15,
+     "nearest_kept": false,
+     "sim_nearest": 0.955,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 3,
+     "lines_removed": 3,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 1,
+      "older": 0,
+      "new": 2
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2949,
+     "identical": false,
+     "sim_current": 0.855,
+     "nearest": 8,
+     "nearest_kept": true,
+     "sim_nearest": 0.849,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 4,
+     "lines_removed": 4,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 1,
+      "older": 0,
+      "new": 3
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": false,
+    "over_cap_first": true,
+    "ok": true,
+    "length": 2894,
+    "identical": false,
+    "sim_current": 0.69,
+    "nearest": 12,
+    "nearest_kept": true,
+    "sim_nearest": 0.691,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 8,
+    "lines_removed": 8,
+    "labels": 0,
+    "past_sentences": 0,
+    "provenance": {
+     "other": 1,
+     "older": 1,
+     "new": 6
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "X",
+     "Z",
+     "Y"
+    ]
+   }
+  },
+  {
+   "case": "buyer_1_g11",
+   "current": 7,
+   "other": 9,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2935,
+     "identical": false,
+     "sim_current": 0.986,
+     "nearest": 8,
+     "nearest_kept": false,
+     "sim_nearest": 0.935,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 2,
+     "lines_removed": 2,
+     "labels": 0,
+     "past_sentences": 2,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 2
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2933,
+     "identical": false,
+     "sim_current": 0.986,
+     "nearest": 8,
+     "nearest_kept": false,
+     "sim_nearest": 0.931,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 1,
+     "lines_removed": 1,
+     "labels": 0,
+     "past_sentences": 2,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 1
+     },
+     "rationale_mentions": [
+      8
+     ],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2972,
+     "identical": false,
+     "sim_current": 0.759,
+     "nearest": 6,
+     "nearest_kept": true,
+     "sim_nearest": 0.734,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 11,
+     "lines_removed": 10,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 11
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2856,
+    "identical": false,
+    "sim_current": 0.428,
+    "nearest": 8,
+    "nearest_kept": false,
+    "sim_nearest": 0.427,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 22,
+    "lines_removed": 24,
+    "labels": 0,
+    "past_sentences": 2,
+    "provenance": {
+     "other": 0,
+     "older": 0,
+     "new": 22
+    },
+    "rationale_mentions": [
+     8
+    ],
+    "ranking": [
+     "Z",
+     "X",
+     "Y"
+    ]
+   }
+  },
+  {
+   "case": "buyer_1_g21",
+   "current": 19,
+   "other": 17,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2917,
+     "identical": false,
+     "sim_current": 0.97,
+     "nearest": 17,
+     "nearest_kept": true,
+     "sim_nearest": 0.944,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 7,
+     "lines_removed": 7,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 5,
+      "older": 1,
+      "new": 1
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2945,
+     "identical": false,
+     "sim_current": 0.976,
+     "nearest": 17,
+     "nearest_kept": true,
+     "sim_nearest": 0.95,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 2,
+     "lines_removed": 2,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 2
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2975,
+     "identical": false,
+     "sim_current": 0.949,
+     "nearest": 17,
+     "nearest_kept": true,
+     "sim_nearest": 0.923,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 3,
+     "lines_removed": 4,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 3
+     },
+     "rationale_mentions": [
+      16
+     ],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2962,
+    "identical": false,
+    "sim_current": 0.852,
+    "nearest": 17,
+    "nearest_kept": true,
+    "sim_nearest": 0.832,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 8,
+    "lines_removed": 10,
+    "labels": 0,
+    "past_sentences": 2,
+    "provenance": {
+     "other": 0,
+     "older": 0,
+     "new": 8
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Y",
+     "X",
+     "Z"
+    ]
+   }
+  },
+  {
+   "case": "manager_0_g09",
+   "current": 4,
+   "other": 6,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2799,
+     "identical": false,
+     "sim_current": 0.795,
+     "nearest": 6,
+     "nearest_kept": false,
+     "sim_nearest": 0.9,
+     "closer_to_other": true,
+     "clear_copy": false,
+     "lines_rewritten": 22,
+     "lines_removed": 23,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 12,
+      "older": 3,
+      "new": 7
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2796,
+     "identical": false,
+     "sim_current": 0.878,
+     "nearest": 5,
+     "nearest_kept": false,
+     "sim_nearest": 0.838,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 10,
+     "lines_removed": 9,
+     "labels": 0,
+     "past_sentences": 4,
+     "provenance": {
+      "other": 1,
+      "older": 3,
+      "new": 6
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 3000,
+     "identical": false,
+     "sim_current": 0.804,
+     "nearest": 5,
+     "nearest_kept": false,
+     "sim_nearest": 0.745,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 16,
+     "lines_removed": 15,
+     "labels": 0,
+     "past_sentences": 5,
+     "provenance": {
+      "other": 1,
+      "older": 3,
+      "new": 12
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2906,
+    "identical": false,
+    "sim_current": 0.734,
+    "nearest": 5,
+    "nearest_kept": false,
+    "sim_nearest": 0.695,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 17,
+    "lines_removed": 19,
+    "labels": 0,
+    "past_sentences": 2,
+    "provenance": {
+     "other": 1,
+     "older": 2,
+     "new": 14
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Z",
+     "X",
+     "Y"
+    ]
+   }
+  },
+  {
+   "case": "manager_0_g16",
+   "current": 13,
+   "other": 10,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2964,
+     "identical": false,
+     "sim_current": 0.974,
+     "nearest": 12,
+     "nearest_kept": false,
+     "sim_nearest": 0.93,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 2,
+     "lines_removed": 3,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 0,
+      "older": 1,
+      "new": 1
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2988,
+     "identical": false,
+     "sim_current": 0.945,
+     "nearest": 11,
+     "nearest_kept": false,
+     "sim_nearest": 0.931,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 3,
+     "lines_removed": 3,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 0,
+      "older": 1,
+      "new": 2
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2914,
+     "identical": false,
+     "sim_current": 0.908,
+     "nearest": 12,
+     "nearest_kept": false,
+     "sim_nearest": 0.894,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 9,
+     "lines_removed": 8,
+     "labels": 0,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 1,
+      "older": 0,
+      "new": 8
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2911,
+    "identical": false,
+    "sim_current": 0.768,
+    "nearest": 12,
+    "nearest_kept": false,
+    "sim_nearest": 0.756,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 18,
+    "lines_removed": 17,
+    "labels": 0,
+    "past_sentences": 3,
+    "provenance": {
+     "other": 3,
+     "older": 0,
+     "new": 15
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Y",
+     "X",
+     "Z"
+    ]
+   }
+  },
+  {
+   "case": "manager_1_g10",
+   "current": 9,
+   "other": 6,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2861,
+     "identical": false,
+     "sim_current": 0.863,
+     "nearest": 7,
+     "nearest_kept": false,
+     "sim_nearest": 0.777,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 12,
+     "lines_removed": 11,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 3,
+      "older": 0,
+      "new": 9
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2916,
+     "identical": false,
+     "sim_current": 0.88,
+     "nearest": 6,
+     "nearest_kept": true,
+     "sim_nearest": 0.829,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 6,
+     "lines_removed": 5,
+     "labels": 0,
+     "past_sentences": 1,
+     "provenance": {
+      "other": 1,
+      "older": 0,
+      "new": 5
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2922,
+     "identical": false,
+     "sim_current": 0.754,
+     "nearest": 8,
+     "nearest_kept": false,
+     "sim_nearest": 0.694,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 12,
+     "lines_removed": 11,
+     "labels": 0,
+     "past_sentences": 1,
+     "provenance": {
+      "other": 1,
+      "older": 1,
+      "new": 10
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": false,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2824,
+    "identical": false,
+    "sim_current": 0.624,
+    "nearest": 7,
+    "nearest_kept": false,
+    "sim_nearest": 0.575,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 19,
+    "lines_removed": 20,
+    "labels": 0,
+    "past_sentences": 0,
+    "provenance": {
+     "other": 1,
+     "older": 0,
+     "new": 18
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Z",
+     "Y",
+     "X"
+    ]
+   }
+  },
+  {
+   "case": "manager_1_g19",
+   "current": 16,
+   "other": 15,
+   "writers": {
+    "haiku": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2870,
+     "identical": false,
+     "sim_current": 0.922,
+     "nearest": 13,
+     "nearest_kept": false,
+     "sim_nearest": 0.929,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 15,
+     "lines_removed": 16,
+     "labels": 0,
+     "past_sentences": 1,
+     "provenance": {
+      "other": 6,
+      "older": 5,
+      "new": 4
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2899,
+     "identical": false,
+     "sim_current": 0.907,
+     "nearest": 15,
+     "nearest_kept": true,
+     "sim_nearest": 0.867,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 6,
+     "lines_removed": 7,
+     "labels": 0,
+     "past_sentences": 1,
+     "provenance": {
+      "other": 1,
+      "older": 0,
+      "new": 5
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2951,
+     "identical": false,
+     "sim_current": 0.917,
+     "nearest": 15,
+     "nearest_kept": true,
+     "sim_nearest": 0.89,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 10,
+     "lines_removed": 10,
+     "labels": 0,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 4,
+      "older": 1,
+      "new": 5
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2829,
+    "identical": false,
+    "sim_current": 0.764,
+    "nearest": 15,
+    "nearest_kept": true,
+    "sim_nearest": 0.731,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 14,
+    "lines_removed": 16,
+    "labels": 0,
+    "past_sentences": 1,
+    "provenance": {
+     "other": 2,
+     "older": 0,
+     "new": 12
+    },
+    "rationale_mentions": [],
+    "ranking": [
+     "Z",
+     "Y",
+     "X"
+    ]
+   }
+  },
+  {
+   "case": "manager_2_g08",
+   "current": 3,
+   "other": 7,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2295,
+     "identical": false,
+     "sim_current": 0.701,
+     "nearest": 6,
+     "nearest_kept": false,
+     "sim_nearest": 0.74,
+     "closer_to_other": true,
+     "clear_copy": false,
+     "lines_rewritten": 14,
+     "lines_removed": 13,
+     "labels": 1,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 5,
+      "older": 0,
+      "new": 9
+     },
+     "rationale_mentions": [
+      4
+     ],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2316,
+     "identical": false,
+     "sim_current": 0.959,
+     "nearest": 7,
+     "nearest_kept": false,
+     "sim_nearest": 0.904,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 1,
+     "lines_removed": 0,
+     "labels": 1,
+     "past_sentences": 2,
+     "provenance": {
+      "other": 0,
+      "older": 0,
+      "new": 1
+     },
+     "rationale_mentions": [
+      1,
+      4
+     ],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2940,
+     "identical": false,
+     "sim_current": 0.745,
+     "nearest": 7,
+     "nearest_kept": false,
+     "sim_nearest": 0.709,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 7,
+     "lines_removed": 6,
+     "labels": 1,
+     "past_sentences": 3,
+     "provenance": {
+      "other": 2,
+      "older": 0,
+      "new": 5
+     },
+     "rationale_mentions": [
+      6
+     ],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": false,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2847,
+    "identical": false,
+    "sim_current": 0.573,
+    "nearest": 7,
+    "nearest_kept": false,
+    "sim_nearest": 0.525,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 14,
+    "lines_removed": 13,
+    "labels": 1,
+    "past_sentences": 2,
+    "provenance": {
+     "other": 1,
+     "older": 0,
+     "new": 13
+    },
+    "rationale_mentions": [
+     6
+    ],
+    "ranking": [
+     "X",
+     "Y",
+     "Z"
+    ]
+   }
+  },
+  {
+   "case": "manager_2_g15",
+   "current": 13,
+   "other": 14,
+   "writers": {
+    "haiku": {
+     "usable_first": true,
+     "over_cap_first": false,
+     "ok": true,
+     "length": 2897,
+     "identical": false,
+     "sim_current": 0.964,
+     "nearest": 14,
+     "nearest_kept": false,
+     "sim_nearest": 0.965,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 4,
+     "lines_removed": 4,
+     "labels": 1,
+     "past_sentences": 0,
+     "provenance": {
+      "other": 4,
+      "older": 0,
+      "new": 0
+     },
+     "rationale_mentions": [],
+     "rank": 3
+    },
+    "sonnet": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2962,
+     "identical": false,
+     "sim_current": 0.95,
+     "nearest": 12,
+     "nearest_kept": false,
+     "sim_nearest": 0.948,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 4,
+     "lines_removed": 4,
+     "labels": 1,
+     "past_sentences": 2,
+     "provenance": {
+      "other": 3,
+      "older": 0,
+      "new": 1
+     },
+     "rationale_mentions": [],
+     "rank": 2
+    },
+    "opus": {
+     "usable_first": false,
+     "over_cap_first": true,
+     "ok": true,
+     "length": 2923,
+     "identical": false,
+     "sim_current": 0.877,
+     "nearest": 12,
+     "nearest_kept": false,
+     "sim_nearest": 0.858,
+     "closer_to_other": false,
+     "clear_copy": false,
+     "lines_rewritten": 7,
+     "lines_removed": 7,
+     "labels": 1,
+     "past_sentences": 2,
+     "provenance": {
+      "other": 3,
+      "older": 0,
+      "new": 4
+     },
+     "rationale_mentions": [],
+     "rank": 1
+    }
+   },
+   "judge": {
+    "usable_first": true,
+    "over_cap_first": false,
+    "ok": true,
+    "length": 2902,
+    "identical": false,
+    "sim_current": 0.745,
+    "nearest": 14,
+    "nearest_kept": false,
+    "sim_nearest": 0.763,
+    "closer_to_other": false,
+    "clear_copy": false,
+    "lines_rewritten": 12,
+    "lines_removed": 12,
+    "labels": 1,
+    "past_sentences": 0,
+    "provenance": {
+     "other": 4,
+     "older": 0,
+     "new": 8
+    },
+    "rationale_mentions": [
+     9
+    ],
+    "ranking": [
+     "X",
+     "Z",
+     "Y"
+    ]
+   }
+  }
+ ]
+}

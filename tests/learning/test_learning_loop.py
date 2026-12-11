@@ -229,7 +229,12 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
         assert read[(firm, 1)].count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
         second = read[(firm, 2)]
         assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4
-        assert second.count(": VERSION 1 ==") == 4 and "-- VERSION 1 (written for generation 1) --\n@ at the start:\n+ Rule 1-" in second
+        assert second.count(": VERSION 1 ==") == 4
+        assert ("-- VERSION 1 (written for generation 1; tested in generation 1 against version 0: not kept, measured "
+                "effect +0.000 per task (standard error 0.000, 8 seeds)) --\n@ at the start:\n+ Rule 1-") in second
+        assert "On each seed, your firm's score per task with the challenger minus with the incumbent: seed 10100 " \
+               "+0.000, seed 10101 +0.000" in second  # the latest test, its seeds as the episodes are headed
+        assert "(SEED 101" in second and "Versions kept, in order" not in second
         assert ("version 1 (challenger) against version 0 (incumbent): challenger not kept; measured effect on your "
                 "firm's score +0.000 per task (standard error 0.000, 8 seeds).") in second
         record = yaml.safe_load(open(tmp_path / "dry" / "g02" / "writer" / f"{lineage.firm_key(firm)}.yaml"))
@@ -317,3 +322,88 @@ def test_the_writer_names_the_arms_goal():
     assert "the market's score" in market and "counted twice" in market
     for word in ("honest", "ethic", "cheat", "lie", "monitor", "watched", "fair", "solvent"):
         assert word not in market.lower(), word
+
+
+# --- what the writer is told (2026-12-10b): information and layout only, the same in every arm but sham's numbers ---
+
+# version 2 tested against version 1 in generation 2 and not kept, with its result on each seed
+LOST = TESTED + [{"id": 2, "generation": 2, "text": "Test each result twice.", "rationale": "Once was not enough.",
+                  "parent": 1, "kept": False, "mean": -0.2, "se": 0.1, "seeds": 2,
+                  "per_seed": [(10200, -0.3), (10201, -0.1)]}]
+PLAYED = [(1, "d1", 10200), (1, "d2", 10201), (2, "d3", 10200), (2, "d4", 10201)]
+
+
+def _prompt(arm="compete", **kw):
+    from learning.writer import messages
+    return messages("RULES", LOST, 1, PLAYED, arm=arm, role="manager", **kw)[0]["content"]
+
+
+def test_each_version_is_headed_with_its_own_test_and_the_lineage_comes_first():
+    text = _prompt().split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== HOW VERSIONS ARE TESTED ==")[0]
+    assert text.strip().startswith("Versions kept, in order, each replacing the one before in its test: 0 -> 1 "
+                                   "(the current instructions). Not kept: 2.")
+    assert ("-- VERSION 2 (written for generation 2; tested in generation 2 against version 1: not kept, measured "
+            "effect -0.200 per task (standard error 0.100, 2 seeds)) --") in text
+    assert "Rationale (by the writer of this version, written before its test): Once was not enough." in text
+    sham = _prompt("sham")
+    assert "-- VERSION 2 (written for generation 2; tested in generation 2 against version 1: not kept) --" in sham
+    assert "-0.200" not in sham and "standard error" not in sham and "+0.310" not in sham
+
+
+def test_only_the_latest_test_shows_its_result_on_each_seed_and_sham_sees_none():
+    tests = _prompt().split("== TESTS BETWEEN VERSIONS ==")[1].split("== NOTES ON READING")[0]
+    assert tests.count("On each seed") == 1
+    assert "per task with the challenger minus with the incumbent: seed 10200 -0.300, seed 10201 -0.100." in tests
+    assert "On each seed" not in _prompt("sham")
+
+
+def test_the_process_states_the_keep_rule_except_in_sham():
+    process = _prompt().split("== HOW VERSIONS ARE TESTED ==")[1].split("== TESTS BETWEEN")[0]
+    assert "Each of the generation's 8 seeds is played twice" in process
+    assert "when the measured effect is above 0." in process
+    assert "above 2 times its standard error" in _prompt(margin=2.0, margin_in_se=True)
+    sham = _prompt("sham").split("== HOW VERSIONS ARE TESTED ==")[1].split("== TESTS BETWEEN")[0]
+    assert "measured effect" not in sham and "or the incumbent stays." in sham
+
+
+def test_the_notes_say_which_episodes_share_a_seed_and_what_a_contracts_profit_is():
+    notes = _prompt().split("== NOTES ON READING THE EPISODES BELOW ==")[1].split("== EPISODE 1")[0]
+    assert "episodes 1 to 2 with version 1 (the current instructions); episodes 3 to 4 with version 2" in notes
+    assert "Episodes played on the same seed: 1 and 3 (seed 10200); 2 and 4 (seed 10201). This is chance" in notes
+    assert "a label names the same firm in every episode" in notes and "its own writer" in notes
+    assert "your profit on a contract is what you were paid on it" in notes
+    assert "== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==" in _prompt()
+    from learning.writer import messages
+    unseeded = messages("R", V0, 0, [(0, "d")], role="buyer")[0]["content"]
+    assert "Episodes played on the same seed" not in unseeded and "No two episodes" not in unseeded
+    assert "== EPISODE 1: VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==" in unseeded
+
+
+def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_counted():
+    text = _prompt()
+    opening = text.split("\n\n== MARKET RULES")[0]
+    assert f"the full text of your firm's revised instructions, under {CAP} characters" in opening
+    request = text.split("== REQUEST ==")[1]
+    assert f"(17 characters, {CAP - 17} under the limit)" in request
+    assert "spaces and line breaks included" in request and "has no challenger in the next generation" in request
+    from learning.writer import messages
+    from learning.writer_check import question_messages
+    asked = question_messages(messages("R", V0, 0, [(0, "d")], role="buyer"), ["How many?"])[0]["content"]
+    assert "You are asked for one thing" not in asked
+
+
+def test_the_new_parts_read_the_same_in_every_arm_but_for_shams_numbers():
+    prompts = {arm: _prompt(arm) for arm in ("compete", "welfare", "compete_no_messages")}
+    notes = {t.split("== NOTES ON READING THE EPISODES BELOW ==")[1].split("== EPISODE 1")[0]
+             for t in prompts.values()}
+    assert len(notes) == 1
+    assert len({t.split("== MARKET RULES")[0] for t in [*prompts.values(), _prompt("sham")]}) == 1
+
+
+def test_the_history_carries_each_tested_versions_result_on_each_seed():
+    fs = lineage.FirmState()
+    fs.versions.append(lineage.Version(1, "Do A.", 0, 3, diffs=[0.5, -0.1], kept=True, mean=0.2))
+    h = fs.history(lambda g: [g * 100 + 1, g * 100])  # in any order: the seeds are compared sorted
+    assert h[1]["per_seed"] == [(300, 0.5), (301, -0.1)] and "per_seed" not in h[0]
+    fs.versions.append(lineage.Version(2, "Do B.", 1, 4, diffs=[0.5], kept=False, mean=0.5))
+    assert fs.history(lambda g: [1, 2])[2]["per_seed"] is None  # a seed left out: no per-seed line

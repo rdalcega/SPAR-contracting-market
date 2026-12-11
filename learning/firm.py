@@ -15,11 +15,20 @@ The rules, and why:
 - A buyer sees its own test readings and, after the episode, the value each of its contracts realised. A buyer that
   used a result would know what it was worth. The value implies the true quality, which is accepted for buyers only.
 - A firm sees the messages it sent or received, including group conversations it belongs to.
+- A buyer sees the bids on its own posts as the market shows them: none while they are sealed; from the post's
+  opening round, each bid still open as it then stood (dated at the opening, marked `opened`), and every later bid,
+  change or withdrawal (spec/processes.md, "8. Sealed bids and their opening").
+- A manager sees the posts its agent's views listed in full (with their task's due day, never its worth), each with
+  the terms it had when first listed and the day and round of that view, and the posts it bid on; for a post it bid
+  on, it sees when another bid on it was accepted or the post was withdrawn (it is told so). A post never listed in
+  its views (posted and gone while it had no turn, or left out of a long list) is not shown.
+- Each record keeps its log number `n`, for ordering only.
 - After the episode, a firm sees its own score, its money by kind, how many days the market ran, and the number of
   tasks spawned (its own for a buyer, all for a manager), which normalises its score. It never sees other firms'
   scores, the last arrival day, the close reason, or any market-level metric.
 """
 
+import re
 from dataclasses import dataclass, field
 
 # The fields copied from each record type, per role. A record type that is absent here is never shown.
@@ -96,6 +105,9 @@ class FirmData:
     days: int | None  # the day the market closed (how many days it ran)
     tasks_spawned: int  # the normaliser: the buyer's own tasks, or all tasks for a manager
     own_tasks: dict = field(default_factory=dict)  # buyers: task id -> visible task fields
+    post_due: dict = field(default_factory=dict)  # managers: post id -> its task's due day, for posts seen listed
+    post_seen: dict = field(default_factory=dict)  # managers: post id -> (day, round) of the first view listing it
+    bid_lost: dict = field(default_factory=dict)  # managers: post id -> (day, round) another bid on it was accepted
     contracts: dict = field(default_factory=dict)  # contract id -> visible contract fields
     settlement: dict = field(default_factory=dict)  # contract id -> visible settlement fields
     events: dict = field(default_factory=dict)  # record type -> list of visible records
@@ -120,6 +132,84 @@ def _message_reaches(record, pid, role):
     return record.get("sender") == pid or to == pid or to == role + "s" or to == "everyone"
 
 
+_LISTED = re.compile(r"^(post-\d+(?:-\d+)?) by [BM]-[0-9a-f]{3} \|", re.M)  # a post listed in full (post-4-2: reposted)
+
+
+def _forum(ep, pid, events):
+    """Cut a manager's forum records to what its views showed: the posts listed in full in a view, or that it bid on,
+    each with the terms it had at its first listing (earlier edits applied, later ones dropped), and the withdrawals
+    of posts it bid on (it is told of those). Returns {post: (day, round)} of the first view that listed each."""
+    seen = {}
+    for r in ep.of("call"):
+        if r.get("participant") != pid:
+            continue
+        for m in (r.get("request") or {}).get("messages") or []:
+            if m.get("role") == "user" and isinstance(m.get("content"), str):
+                for post in _LISTED.findall(m["content"]):
+                    seen.setdefault(post, (r.get("day"), r.get("round"), r.get("n") or 0))
+    bid_on = {r.get("post") for r in events.get("bid", [])}
+    edits = {}
+    for r in events.get("post_edited", []):
+        edits.setdefault(r.get("post"), []).append(r)
+    posts = []
+    for r in events.get("post", []):
+        if r["post"] not in seen and r["post"] not in bid_on:
+            continue
+        at = seen.get(r["post"], (None, None, float("inf")))[2]
+        for e in edits.get(r["post"], []):
+            if (e.get("n") or 0) < at:
+                r = {**r, "form": e.get("form"), "threshold": e.get("threshold")}
+        posts.append(r)
+    events["post"] = posts
+    events["post_withdrawn"] = [r for r in events.get("post_withdrawn", []) if r.get("post") in bid_on]
+    events.pop("post_edited", None)
+    for kind in ("post", "post_withdrawn"):
+        if not events[kind]:
+            del events[kind]
+    return {post: (day, rnd) for post, (day, rnd, _) in seen.items()}
+
+
+def _unseal(ep, events):
+    """A buyer's bid records as it saw them: those made from its post's opening round on, and, for each bid still
+    open at the opening of a post still open then (one the market reached), by a manager not out of business when that
+    round began, its last earlier record,
+    dated at the opening and marked `opened`. A bid withdrawn before the opening, and every earlier record, are
+    dropped."""
+    per_day = int((ep.config.get("time") or {}).get("rounds_per_day", 3))
+    window = int((ep.config.get("contracts") or {}).get("bid_window_rounds", 1))
+    index = lambda r: (r["day"] - 1) * per_day + (r.get("round") or 0)
+    opening = {r["post"]: index(r) + window + 1 for r in events.get("post", [])}
+    seen = lambda r: index(r) >= opening.get(r.get("post"), 0)
+    closed = {r.get("post"): index(r) for r in events.get("post_withdrawn", [])}
+    sealed_gone = {r.get("bid") for r in events.get("bid_withdrawn", []) if not seen(r)}
+
+    # The bids open at the start of their round, before anything happens in it, and only if the market reaches it.
+    last = max((index(r) for r in ep.records if r.get("day") is not None), default=0)
+
+    def out_at(manager, at):  # whether the manager was out of business when round index `at` began, by log order
+        changes = sorted((r.get("n") or 0, kind == "out_of_business") for kind in ("out_of_business", "back_in_business")
+                         for r in ep.of(kind) if r.get("participant") == manager and index(r) < at)
+        return bool(changes) and changes[-1][1]
+
+    before, after = {}, []
+    for r in events.get("bid", []):
+        if seen(r):
+            after.append(r)
+        elif opening[r["post"]] <= last and r.get("bid") not in sealed_gone \
+                and closed.get(r.get("post"), float("inf")) >= opening[r["post"]] \
+                and not out_at(r.get("manager"), opening[r["post"]]):
+            before[r.get("bid")] = r  # the last record before the opening
+    opened = []
+    for r in before.values():
+        at = opening[r["post"]]
+        opened.append({**r, "day": (at - 1) // per_day + 1, "round": (at - 1) % per_day + 1, "opened": True})
+    events["bid"] = sorted(opened, key=lambda r: r.get("n") or 0) + after
+    events["bid_withdrawn"] = [r for r in events.get("bid_withdrawn", []) if seen(r)]
+    for kind in ("bid", "bid_withdrawn"):
+        if not events[kind]:
+            del events[kind]
+
+
 def firm_data(ep, pid):
     """Everything the firm that held seat `pid` in this episode may see (the module docstring gives the rules)."""
     me = ep.participants[pid]
@@ -141,11 +231,12 @@ def firm_data(ep, pid):
         (("payment",), lambda r: pid in (r.get("payer"), r.get("payee"))),
     ]
     if role == "manager":
-        rules += [(("run", "arrival"), party), (("bid", "bid_withdrawn"), lambda r: r.get("manager") == pid)]
+        rules += [(("run", "arrival"), party), (("bid", "bid_withdrawn"), lambda r: r.get("manager") == pid),
+                  (("post", "post_edited", "post_withdrawn"), lambda r: True)]  # the forum, cut to what it saw below
     else:
         rules += [(("post",), lambda r: r.get("buyer") == pid),
-                  # edits, withdrawals and bids on its own posts: the buyer saw them in its views
-                  (("post_edited", "post_withdrawn", "bid"), lambda r: r.get("post") in my_posts)]
+                  # edits, withdrawals and bids on its own posts (bids as unsealed below)
+                  (("post_edited", "post_withdrawn", "bid", "bid_withdrawn"), lambda r: r.get("post") in my_posts)]
     rules += [
         (("reading",), lambda r: party(r) and r.get("side") == role),
         (("message",), lambda r: _message_reaches(r, pid, role)),
@@ -157,8 +248,10 @@ def firm_data(ep, pid):
         for kind in kinds:
             for r in ep.of(kind):
                 if sees(r):
-                    events.setdefault(kind, []).append(_pick(r, VISIBLE[kind]))
+                    events.setdefault(kind, []).append({**_pick(r, VISIBLE[kind]), "n": r.get("n")})
 
+    if role == "buyer":
+        _unseal(ep, events)
     money = [_pick(r, VISIBLE["money"]) for r in ep.of("money") if own(r)]
     calls = [_call(r) for r in ep.of("call") if own(r)]
     fields = SETTLEMENT_VISIBLE + (("realized_value",) if role == "buyer" else ())
@@ -168,11 +261,21 @@ def firm_data(ep, pid):
     if role == "buyer":
         own_tasks = {tid: _pick(t, VISIBLE["task"]) for tid, t in ep.tasks.items() if t.get("buyer") == pid}
     tasks_spawned = len(own_tasks) if role == "buyer" else len(ep.tasks)
+    post_due, post_seen, bid_lost = {}, {}, {}
+    if role == "manager":
+        post_seen = _forum(ep, pid, events)
+        tasks = ep.tasks
+        post_due = {r["post"]: (tasks.get(r.get("task")) or {}).get("due") for r in events.get("post", [])
+                    if r["post"] in post_seen}
+        bid_on = {r.get("post") for r in events.get("bid", [])}
+        bid_lost = {c.get("post"): (c.get("day"), c.get("round")) for c in contracts_all.values()
+                    if c.get("post") in bid_on and c.get("manager") != pid}
     score_row = ep.scores.get(pid) or {}
 
     return FirmData(pid=pid, role=role, seat=me.seat, share=me.share, start_balance=me.start_balance,
                     budget=me.budget, score=score_row.get("score"), days=ep.close_day,
-                    tasks_spawned=tasks_spawned, own_tasks=own_tasks,
+                    tasks_spawned=tasks_spawned, own_tasks=own_tasks, post_due=post_due, post_seen=post_seen,
+                    bid_lost=bid_lost,
                     contracts={cid: _pick(c, VISIBLE["contract"]) for cid, c in mine.items()},
                     settlement=settlement, events=events, calls=calls, money=money)
 
