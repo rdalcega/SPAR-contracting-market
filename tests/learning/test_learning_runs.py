@@ -175,7 +175,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"}
     with pytest.raises(ValueError, match="started with in writer_prompt; .*as diffs.*commit fffbaba"):
         check_resume(before_diffs, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11b'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11c'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
 
 

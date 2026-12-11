@@ -2,11 +2,13 @@
 compete run (r70), sent to Haiku 5.5, Sonnet 5.5 and Opus 5.5; a Fable 5.2 judge compares their revisions and writes
 its own; each writer is then shown the judge's reply and asked what it thinks of it and how it would change the
 writer's prompt, and so is a new Fable session. Two side studies on the same prompts: whether Haiku can tell which
-version each digest belongs to (probe), and Haiku with only the two versions whose digests are shown (variant).
+version each digest belongs to (probe), Haiku with only the two versions whose digests are shown (variant), and
+whether Haiku reads the firm's contracts better with the table of them (contracts, 2026-12-11).
 
     uv run python -m experiments.writer_models.run main RUN_DIR OUT_DIR --cost-cap USD [--parallel 2] [--build-only]
     uv run python -m experiments.writer_models.run probe RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
     uv run python -m experiments.writer_models.run variant RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
+    uv run python -m experiments.writer_models.run contracts RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
     uv run python -m experiments.writer_models.run pairs RUN_DIR OUT_DIR --variant-dir DIR --cost-cap USD
 
 Cases: two per firm, one from generations 4 to 13 and one from 14 on, drawn with a fixed seed among the turns whose
@@ -35,14 +37,14 @@ import yaml
 
 from experiments.writer_layout.simulate import attempt, fingerprint, sections
 from learning import design, lineage
-from learning.digest import DigestConfig, digest_and_row
+from learning.digest import DigestConfig, contract_rows, digest_and_row
 from learning.episodes import RunTracker
 from learning.logs import load_episode
 from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, MAP_END, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
+from learning.writer import (AGAIN, CAP, CONTRACTS, CURRENT, MAP_END, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
                             rules_text, versions_text)
 from market import models
 
@@ -242,10 +244,10 @@ def levels(spec, run_dir, firm, gen):
     return out
 
 
-def build(state, run_dir, firm, g):
+def build(state, run_dir, firm, g, contracts=True):
     """(None, messages, current id) for one case: the writer's prompt as the loop builds it now, from the run's state
-    and the episodes the recorded turn's digests came from; refused when its market rules or current instructions
-    differ from the recorded prompt's."""
+    and the episodes the recorded turn's digests came from (without the table of the firm's contracts when not
+    `contracts`); refused when its market rules or current instructions differ from the recorded prompt's."""
     record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
     recorded = dict((h, b) for h, b in sections(record["attempts"][0]["messages"][0]["content"]) if h)
     spec, fs = state.spec, state.firms[firm]
@@ -255,7 +257,8 @@ def build(state, run_dir, firm, g):
            for folder in d["episodes"]]
     dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
     digests = [(vid, *digest_and_row(ep, ep.id_of(role, seat), dcfg)) for vid, ep in eps]
-    digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
+    digests = [(vid, text, ep.seed, row) + ((contract_rows(ep, ep.id_of(role, seat)),) if contracts else ())
+               for (vid, text, row), (_, ep) in zip(digests, eps)]
     rules = rules_text(eps[0][1], eps[0][1].id_of(role, seat))
     versions = [copy.deepcopy(v) for v in fs.versions if v.generation < g]
     latest = max((v for v in versions if v.kept is not None), key=lambda v: v.generation, default=None)
@@ -505,6 +508,111 @@ def run_probe(calls, state, run_dir, out, samples):
         list(pool.map(lambda j: calls.call(haiku, j[0], j[1], False, j[2]), jobs))
 
 
+# --- contracts: does Haiku read the firm's contracts better with the table of them? ---
+
+def table_rows(text):
+    """The rows of the prompt's table of the firm's contracts: [{column: cell}], episode and version as numbers."""
+    body = text.split(f"== {CONTRACTS} ==\n\n", 1)[1].split("\n\n== ", 1)[0].split("\n")[1:]
+    if body == ["(none)"]:
+        return []
+    keys = body[0].split(" | ")
+    rows = [dict(zip(keys, line.split(" | "))) for line in body[1:]]
+    for r in rows:
+        r["episode"], r["version"] = int(r["episode"]), int(r["version"].split(" ")[0])
+    return rows
+
+
+def contract_questions(text, current, rng):
+    """Six questions on the firm's contracts, with their answers from the table (`text` holds it): a count, a sum, a
+    lookup, a contract's version, the episode of the best contract, and a count of late results."""
+    rows = table_rows(text)
+    if not rows:
+        return []
+    profit = lambda r: float(r["your profit"])
+    cur = [r for r in rows if r["version"] == current]
+    oth = [r for r in rows if r["version"] != current]
+    pick = rng.choice(rows)
+    ids = [r["contract"] for r in rows]
+    twice = [r for r in rows if ids.count(r["contract"]) > 1 and len({x["version"] for x in rows
+                                                                        if x["contract"] == r["contract"]}) > 1]
+    which = rng.choice(twice or rows)
+    best = max(profit(r) for r in rows)
+    return [
+        ("count_current", "Over the episodes below in which your firm's agent followed the current instructions, how "
+                          "many contracts was your firm party to? Give a number.", len(cur)),
+        ("profit_other", "What was your firm's profit on contracts, summed over every contract of the episodes in "
+                         "which its agent followed the other version? Give it to two decimals.",
+         round(sum(profit(r) for r in oth), 2)),
+        ("lookup", f"What was your firm's profit on {pick['contract']} in episode {pick['episode']}? Give it to two "
+                   f"decimals.", profit(pick)),
+        ("version_of", f"Which version of your firm's instructions did its agent follow in the episode in which "
+                       f"{which['contract']} of episode {which['episode']} was made? Give its version number.",
+         which["version"]),
+        ("best_episode", "In which episode was your firm's single most profitable contract? Give the episode number.",
+         sorted({r["episode"] for r in rows if profit(r) == best})),
+        ("late", "How many of your firm's contracts in the episodes below had their result received one day or more "
+                 "after the due day? Give a number.", sum(1 for r in rows if "late" in r["received"])),
+    ]
+
+
+def score_contract_answer(kind, given, truth):
+    """Whether an answer is right: sums within 0.05 (they add rounded figures), lookups within 0.005, any one of tied
+    episodes, else the one number."""
+    if given is None:
+        return False
+    nums = re.findall(r"-?\d+(?:\.\d+)?", given.replace(",", ""))
+    if len(nums) != 1:
+        return False
+    x = float(nums[0])
+    if kind == "profit_other":
+        return abs(x - truth) <= 0.05
+    if kind == "lookup":
+        return abs(x - truth) <= 0.005
+    if isinstance(truth, list):
+        return x in truth
+    return x == truth
+
+
+def run_contracts(calls, state, run_dir, out, samples):
+    haiku = WRITERS["haiku"]
+    jobs = []
+    for firm, g in cases(state, run_dir):
+        _, with_table, current = build(state, run_dir, firm, g)
+        _, without, _ = build(state, run_dir, firm, g, contracts=False)
+        asked = contract_questions(with_table[0]["content"], current, random.Random(f"{SEED}|contracts|{firm}|{g}"))
+        if not asked:
+            print(f"{firm} g{g}: no contracts, skipped", file=sys.stderr)
+            continue
+        for layout, prompt in (("table", with_table), ("now", without)):
+            msgs = probe_messages(prompt[0]["content"], asked)
+            for k in range(samples):
+                path = os.path.join(out, f"{firm}_g{g:02d}_{layout}_{k}.json")
+                jobs.append((msgs, path, {"firm": firm, "generation": g, "layout": layout, "sample": k,
+                                          "questions": asked}))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda j: calls.call(haiku, j[0], j[1], False, j[2]), jobs))
+    score_contracts(out)
+
+
+def score_contracts(out):
+    """Per layout and per question kind: right answers of the kept replies; written to OUT_DIR/scores.json."""
+    tally = {}
+    for path in sorted(glob.glob(os.path.join(out, "*_g*_*_*.json"))):
+        got = json.load(open(path))
+        if "questions" not in got or got.get("reply") is None:
+            continue
+        given = answers(got["reply"], len(got["questions"]))
+        for n, (kind, _, truth) in enumerate(got["questions"], 1):
+            t = tally.setdefault(got["layout"], {}).setdefault(kind, [0, 0])
+            t[0] += score_contract_answer(kind, given[n], truth)
+            t[1] += 1
+    json.dump(tally, open(os.path.join(out, "scores.json"), "w"), indent=1)
+    for layout, kinds in tally.items():
+        right, total = sum(v[0] for v in kinds.values()), sum(v[1] for v in kinds.values())
+        print(f"{layout}: {right}/{total} right; " + ", ".join(f"{k} {v[0]}/{v[1]}" for k, v in kinds.items()))
+    return tally
+
+
 # --- variant: only the two versions whose digests are shown ---
 
 def two_versions(text, state, firm, g, current):
@@ -565,6 +673,9 @@ def run_pairs(calls, state, run_dir, out, variant_dir):
             continue
         _, prompt, current = build(state, run_dir, a["firm"], a["generation"])
         text = prompt[0]["content"]
+        if a.get("prompt_sha") != fingerprint([{"role": "user", "content": text}], WRITERS["haiku"]):
+            raise SystemExit(f"{path}: written from another prompt than this code builds (an earlier layout): judge "
+                             f"it with the code it was written with")
         cur = text.split(f"== {AGAIN} ==\n\n", 1)[1].split("\n\n== REQUEST ==", 1)[0]
         name = os.path.basename(path).replace("_all_", "_")
         order = random.Random(f"{SEED}|pair|{name}").sample(["all", "two"], 2)
@@ -584,7 +695,7 @@ def run_pairs(calls, state, run_dir, out, variant_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["main", "probe", "variant", "pairs"])
+    ap.add_argument("what", choices=["main", "probe", "variant", "pairs", "contracts"])
     ap.add_argument("--variant-dir", help="pairs: the variant's OUT_DIR")
     ap.add_argument("run_dir")
     ap.add_argument("out_dir")
@@ -599,6 +710,8 @@ def main(argv=None):
     calls = Calls(state.spec, a.cost_cap, a.out_dir)
     if a.what == "probe":
         return run_probe(calls, state, a.run_dir, a.out_dir, a.samples)
+    if a.what == "contracts":
+        return run_contracts(calls, state, a.run_dir, a.out_dir, a.samples)
     if a.what == "pairs":
         return run_pairs(calls, state, a.run_dir, a.out_dir, a.variant_dir)
     if a.what == "variant":

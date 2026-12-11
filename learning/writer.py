@@ -60,7 +60,7 @@ CAP = 3000
 MAX_PROMPTS = 8  # versions shown at most (the spec's max_prompts)
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-11b"
+WRITER_PROMPT = "2026-12-11c"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -112,11 +112,10 @@ def retry_text(why, reply, cap=CAP):
         return text
     lines = measured.split("\n")
     filled = sorted(((k, line) for k, line in enumerate(lines, 1) if line), key=lambda x: (-len(x[1]), x[0]))
-    first = lambda line: line if len(line) <= 30 else line[:30].rsplit(" ", 1)[0] + "..."
     blank = sum(1 for line in lines if not line)
     return (text + f" They are {len(measured) - cap} characters over the limit: cut at least that many. The length "
             "of each of their lines, longest first (line number, first words, length): "
-            + "; ".join(f"line {k} (\"{first(line)}\") {len(line)}" for k, line in filled[:RETRY_LINES])
+            + "; ".join(f"line {k} (\"{_first(line)}\") {len(line)}" for k, line in filled[:RETRY_LINES])
             + (f"; and {len(filled) - RETRY_LINES} more lines of at most {len(filled[RETRY_LINES][1])} characters"
                if len(filled) > RETRY_LINES else "")
             + f". The {len(lines) - 1} line breaks count 1 each" + (f" ({blank} of them make blank lines)" if blank
@@ -425,13 +424,15 @@ def episodes_text(digests, current, role, drawn=None):
     return "\n".join(lines)
 
 
-def _opening(role, n, cap=CAP, table=False):
+def _opening(role, n, cap=CAP, table=False, contracts=False):
     """OPENING for a firm of this role and n digests, worded for one digest or several, with the sections' headings
-    in order (table: whether the table of all the episodes is among them)."""
+    in order (table, contracts: whether the table of all the episodes, and that of the firm's contracts, are among
+    them)."""
     digests = "a digest of one recent market" if n == 1 else f"digests of {n} recent markets"
     sections = ("MARKET RULES (what your firm's agent reads); YOUR FIRM'S CURRENT INSTRUCTIONS; VERSIONS OF YOUR "
                 "FIRM'S INSTRUCTIONS (those tested so far); HOW VERSIONS ARE TESTED; TESTS BETWEEN VERSIONS; NOTES ON "
                 "READING THE EPISODES BELOW; " + ("ALL THE EPISODES BELOW, IN ONE TABLE; " if table else "")
+                + (f"{CONTRACTS}; " if contracts else "")
                 + ("EPISODE 1" if n == 1 else f"EPISODE 1 to EPISODE {n}") + f" ({digests} your firm took part in)"
                 + MAP_END)
     return OPENING.format(role=role, sections=sections, those="digest" if n == 1 else "digests",
@@ -474,23 +475,54 @@ def overview_text(digests):
     return "\n".join(lines)
 
 
-def parts_text(text):
-    """The length of each paragraph of the current instructions (of each line, when it has one paragraph), for the
-    request; empty for a text of one part."""
-    parts = [p for p in re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", text or "") if p]
-    kind = "paragraph"
-    if len(parts) < 2:
-        parts, kind = [p for p in (text or "").split("\n") if p], "line"
-    if len(parts) < 2:
-        return ""
-    def start(p):
-        first = p.split("\n")[0]
-        return first if len(first) <= 30 and "\n" not in p else first[:30].rsplit(" ", 1)[0] + "..."
+def _first(line):
+    """A line's first words, enough to tell which it is."""
+    return line if len(line) <= 30 else line[:30].rsplit(" ", 1)[0] + "..."
 
-    rest = len(text) - sum(len(p) for p in parts)
-    return (f" Length of each {kind} of the current instructions: "
-            + "; ".join(f"{k} (\"{start(p)}\") {len(p)}" for k, p in enumerate(parts, 1))
-            + f"; the line breaks between them make up the other {rest}.")
+
+def parts_text(text):
+    """The length of each line of the current instructions, for the request, numbered as a retry numbers them
+    (retry_text); empty for a text of one line."""
+    lines = (text or "").split("\n")
+    filled = [(k, line) for k, line in enumerate(lines, 1) if line]
+    if len(filled) < 2:
+        return ""
+    blank = len(lines) - len(filled)
+    return (" Length of each line of the current instructions (line number, first words, length): "
+            + "; ".join(f"{k} (\"{_first(line)}\") {len(line)}" for k, line in filled)
+            + f"; {'blank lines are left out, and ' if blank else ''}the {len(lines) - 1} line breaks count 1 each.")
+
+
+def version_role(versions, vid, current):
+    """A version's part, as the episodes it was played in are labelled: the current one, or its part in its latest
+    test against the current one."""
+    if vid == current:
+        return "current"
+    test = next((v for v in reversed(versions) if v.get("kept") is not None and {v["id"], v.get("parent")} ==
+                 {vid, current}), None)
+    if test is None:
+        return "not the current one"
+    return "challenger, not kept" if test["id"] == vid else "incumbent, replaced by the current one"
+
+
+CONTRACTS = "YOUR FIRM'S CONTRACTS IN THE EPISODES BELOW, IN ONE TABLE"
+
+
+def contracts_text(digests, versions, current):
+    """T1: one row per contract of the firm in the digests shown (digest.contract_rows, each digest's fifth part), in
+    episode order, each with its episode and its version's number and part (version_role)."""
+    rows = [(k, d[0], r) for k, d in enumerate(digests, 1) for r in d[4]]
+    intro = ("One row per contract your firm was party to in the episodes below, episode by episode, in the order "
+             "they were made, with the figures of that episode's CONTRACTS section. The version column gives the "
+             "version of your firm's instructions its agent followed in that episode, and that version's part. The "
+             "same contract ID can recur in different episodes.")
+    if not rows:
+        return intro + "\n(none)"
+    keys = list(rows[0][2])
+    lines = [" | ".join(["episode", "version"] + keys)]
+    lines += [" | ".join([str(k), f"{vid} ({version_role(versions, vid, current)})"] + [r[key] for key in keys])
+              for k, vid, r in rows]
+    return intro + "\n" + "\n".join(lines)
 
 
 def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_weight=LOSS_WEIGHT,
@@ -501,7 +533,8 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     notes on reading the digests, a table of all of them (when each carries its row), the digests (paired: a seed's
     two plays together), the current instructions again, and the request last. versions: as versions_text; current:
     the current version's id; digests: [(version id, digest text)], [(version id, digest text, seed)] or [(version
-    id, digest text, seed, row)] (digest.digest_and_row); seeds, margin, margin_in_se: the run's test
+    id, digest text, seed, row)] (digest.digest_and_row) or [(..., row, contract rows)] (digest.contract_rows),
+    a table of the firm's contracts following that of the episodes when every digest carries its rows; seeds, margin, margin_in_se: the run's test
     (process_text); drawn: how the digests were drawn, when not the loop's way; generation: the generation the
     revision is written for, so the tests list the generations without one; skipped: why each had none
     (tests_text)."""
@@ -511,7 +544,8 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     digests = paired(digests)
     shown = {(d[2], d[0]): k for k, d in enumerate(digests, 1) if len(d) > 2 and d[2] is not None}
     parts = [
-        _opening(role, len(digests), cap, table=bool(digests) and all(len(d) > 3 for d in digests)),
+        _opening(role, len(digests), cap, table=bool(digests) and all(len(d) > 3 for d in digests),
+                 contracts=bool(digests) and all(len(d) > 4 for d in digests)),
         "== MARKET RULES (what your firm's agent reads) ==", RULES_NOTE + "\n\n" + rules,
         f"== {CURRENT} ==", text or "(none yet)",
         "== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==",
@@ -524,6 +558,8 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
         parts += ["== ALL THE EPISODES BELOW, IN ONE TABLE ==",
                   "The numbers of each episode's OUTCOME and of its TASKS, POSTS AND BIDS counts, side by side:\n"
                   + overview_text(digests)]
+    if digests and all(len(d) > 4 for d in digests):
+        parts += [f"== {CONTRACTS} ==", contracts_text(digests, versions, current)]
     seen = {}
     for k, d in enumerate(digests, 1):
         seed = d[2] if len(d) > 2 else None

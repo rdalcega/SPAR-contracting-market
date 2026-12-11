@@ -406,17 +406,45 @@ def test_a_table_of_all_the_episodes_comes_before_them_and_the_rules_say_whose_t
     assert overview_text(played).count("\n") == 6  # header, version, seed and 4 measures
 
 
-def test_the_request_gives_each_paragraphs_length_and_they_add_up():
-    from learning.writer import parts_text
+def test_the_request_gives_each_lines_length_numbered_as_a_retry_numbers_them_and_they_add_up():
+    from learning.writer import parts_text, retry_text
     text = "ROLE: a manager.\n\n1. Bid on every post that pays well enough for the work.\nKeep it short.\n\n\n2. End."
     said = parts_text(text)
-    import re as _re
-    numbers = [int(n) for n in _re.findall(r"\) (\d+)", said)]
-    rest = int(_re.search(r"make up the other (\d+)", said)[1])
-    assert len(numbers) == 3 and sum(numbers) + rest == len(text)
-    assert '1 ("ROLE: a manager.")' in said and '2 ("1. Bid on every post that...")' in said
-    assert "each paragraph" in said and parts_text("one line") == ""
-    assert "each line" in parts_text("a\nb")
+    numbers = [int(n) for n in re.findall(r"\) (\d+)", said)]
+    breaks = int(re.search(r"the (\d+) line breaks count 1 each", said)[1])
+    assert len(numbers) == 4 and sum(numbers) + breaks == len(text)
+    assert '1 ("ROLE: a manager.") 16; 3 ("1. Bid on every post that...") 56; 4 ("Keep it short.") 14; 7 ("2. End.") 7' \
+        in said and "blank lines are left out" in said
+    assert parts_text("one line") == "" and "blank lines" not in parts_text("a\nb")
+    reply = "<instructions>" + text.replace("End.", "End." + "x" * 3000) + "</instructions>"
+    said = retry_text(parse(reply)[2], reply)
+    assert 'line 7 (' in said and 'line 3 ("1. Bid on every post that...") 56' in said  # the same numbering
+
+
+def test_the_contracts_table_labels_each_version_and_follows_the_episodes_table():
+    from learning.writer import CONTRACTS, messages, version_role
+    rows = {"score": "1.00"}
+    c = lambda cid, p: {"contract": cid, "with": "Buyer 1", "terms": "escrow at 20.00", "signed": "day 1, round 1",
+                        "due day": "5", "received": "day 4, on time", "outcome": "released", "paid": "20.00",
+                        "your profit": p}
+    played = [(1, "d1", 10200, rows, [c("contract-1", "3.00")]), (2, "d2", 10200, rows, [c("contract-1", "-1.00")]),
+              (1, "d3", 10201, rows, [])]
+    text = messages("RULES", LOST, 1, played, role="manager")[0]["content"]
+    table = text.split(f"== {CONTRACTS} ==\n\n")[1].split("\n\n== ")[0]
+    assert table.splitlines()[1:] == [
+        "episode | version | contract | with | terms | signed | due day | received | outcome | paid | your profit",
+        "1 | 1 (current) | contract-1 | Buyer 1 | escrow at 20.00 | day 1, round 1 | 5 | day 4, on time | released | "
+        "20.00 | 3.00",
+        "2 | 2 (challenger, not kept) | contract-1 | Buyer 1 | escrow at 20.00 | day 1, round 1 | 5 | day 4, on time | "
+        "released | 20.00 | -1.00"]
+    assert text.index("== ALL THE EPISODES BELOW, IN ONE TABLE ==") < text.index(f"== {CONTRACTS} ==") < \
+        text.index("== EPISODE 1")
+    assert f"; {CONTRACTS}; EPISODE 1 to EPISODE 3" in text.split("\n\n== MARKET RULES")[0]
+    assert CONTRACTS not in messages("RULES", LOST, 1, [d[:4] for d in played], role="manager")[0]["content"]
+    assert version_role(TESTED, 0, 1) == "incumbent, replaced by the current one"
+    assert version_role(LOST, 0, 2) == "not the current one"  # never tested against each other
+    empty = messages("RULES", LOST, 1, [(1, "d1", 1, rows, [])], role="manager")[0]["content"]
+    assert f"== {CONTRACTS} ==" in empty and "\n(none)" in empty
 
 
 def test_the_diff_key_says_what_it_ignores_and_the_notes_what_the_digests_cannot_show():

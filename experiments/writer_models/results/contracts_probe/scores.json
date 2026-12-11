@@ -1,0 +1,54 @@
+{
+ "now": {
+  "count_current": [
+   30,
+   30
+  ],
+  "profit_other": [
+   30,
+   30
+  ],
+  "lookup": [
+   30,
+   30
+  ],
+  "version_of": [
+   30,
+   30
+  ],
+  "best_episode": [
+   28,
+   30
+  ],
+  "late": [
+   27,
+   30
+  ]
+ },
+ "table": {
+  "count_current": [
+   30,
+   30
+  ],
+  "profit_other": [
+   30,
+   30
+  ],
+  "lookup": [
+   30,
+   30
+  ],
+  "version_of": [
+   30,
+   30
+  ],
+  "best_episode": [
+   27,
+   30
+  ],
+  "late": [
+   28,
+   30
+  ]
+ }
+}

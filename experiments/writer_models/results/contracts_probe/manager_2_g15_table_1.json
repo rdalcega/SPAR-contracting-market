@@ -1,0 +1,43 @@
+{
+ "prompt_sha": "dcbd2684f61b2a5574bd4748d8b4284ecfd327f2775385e07c338358289be32e",
+ "model": "claude-haiku-5-5",
+ "firm": "manager_2",
+ "generation": 15,
+ "layout": "table",
+ "sample": 1,
+ "questions": [
+  [
+   "count_current",
+   "Over the episodes below in which your firm's agent followed the current instructions, how many contracts was your firm party to? Give a number.",
+   21
+  ],
+  [
+   "profit_other",
+   "What was your firm's profit on contracts, summed over every contract of the episodes in which its agent followed the other version? Give it to two decimals.",
+   256.64
+  ],
+  [
+   "lookup",
+   "What was your firm's profit on contract-28 in episode 1? Give it to two decimals.",
+   11.4
+  ],
+  [
+   "version_of",
+   "Which version of your firm's instructions did its agent follow in the episode in which contract-24 of episode 7 was made? Give its version number.",
+   14
+  ],
+  [
+   "best_episode",
+   "In which episode was your firm's single most profitable contract? Give the episode number.",
+   [
+    2
+   ]
+  ],
+  [
+   "late",
+   "How many of your firm's contracts in the episodes below had their result received one day or more after the due day? Give a number.",
+   3
+  ]
+ ],
+ "reply": "<answer1>21</answer1>\n<answer2>256.64</answer2>\n<answer3>11.40</answer3>\n<answer4>14</answer4>\n<answer5>2</answer5>\n<answer6>3</answer6>"
+}
