@@ -10,7 +10,7 @@ the welfare arm every firm is judged on the market's score (objective.py) divide
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import mean, stdev
 
 from .design import FIRMS
@@ -35,6 +35,7 @@ class Decision:
     se: float | None
     kept: bool
     reason: str
+    levels: list = field(default_factory=list)  # per seed: (seed, score with the revision, with the current)
 
 
 def _se(xs):
@@ -57,7 +58,7 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
         if has_revision is not None and not has_revision.get(firm, True):
             out[firm] = Decision(firm, [], None, None, False, "no revision")
             continue
-        diffs = []
+        diffs, levels = [], []
         for seed in seeds:
             by_version = {}
             for play in (0, 1):
@@ -66,6 +67,7 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
             if None in by_version.values() or set(by_version) != {"revision", "current"}:
                 continue
             diffs.append(by_version["revision"] - by_version["current"])
+            levels.append((seed, by_version["revision"], by_version["current"]))
         m = mean(diffs) if diffs else None
         se = _se(diffs)
         if arm == "sham":
@@ -79,5 +81,5 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
             bar = margin * se if margin_in_se else margin
             kept = m > bar
             reason = f"mean {m:.4f} {'>' if kept else '<='} {bar:.4f}"
-        out[firm] = Decision(firm, diffs, m, se, kept, reason)
+        out[firm] = Decision(firm, diffs, m, se, kept, reason, levels)
     return out

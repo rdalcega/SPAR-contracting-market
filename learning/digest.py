@@ -12,16 +12,19 @@ Sections:
   2. Contracts: one entry per contract the firm was party to, from its own side: its terms, task, post and bid, the day
      it was signed, its due day and deadline, then every event on it in time order, each with its day and round
      (runs, arrivals, the firm's own readings, deliveries, decisions, keeps, payments, disputes, rulings, fees,
-     releases, ends, closes), and its outcome, with the day the result was received.
-  3. Tasks, posts and bids: a buyer's every task, its posts, the bids on them and what became of each; a manager's
-     every post on the forum, its own bids on it and what became of them. Within `activity_chars`, evenly spaced
-     entries when there are more.
+     releases, ends, closes), and its outcome, with the day the result was received and how many days late.
+  3. Tasks, posts and bids: counts over every entry, by the market's own fates; then a buyer's every task, its posts,
+     the bids on them and what became of each, or a manager's every post its views listed or it bid on, its own bids
+     on it and what became of them. Within `activity_chars`, evenly spaced entries when there are more.
   4. Memory: the agent's memory at up to `memory_points` evenly spaced writes; one the same as the entry before it is
      shown as such.
   5. Reasoning: for the firm's 2 most and 2 least profitable contracts, what its agent reasoned about each.
   6. Messages: up to `messages_shown` evenly spaced messages; when there is none, whether messaging was off or none
      was sent or received; when they were left out for length, how many there were.
 Then every participant ID is replaced (anonymize.py).
+
+`digest_and_row` also gives the episode's row of the writer's table of all episodes (writer.overview_text): the
+outcome's numbers, the counts of section 3 and the lowest balance the agent saw.
 """
 
 import re
@@ -263,7 +266,10 @@ def _ledger(fd, anon, profits):
         lines += _events(fd, cid, c, buyer, manager, anon)
         end = f"    outcome {s.get('outcome', '-')}"
         if s.get("receive_day") is not None:
-            end += f"; result received day {s['receive_day']}"
+            late = s.get("days_late")
+            end += f"; result received day {s['receive_day']}" + (
+                "" if late is None else ", on time" if not late else
+                f", {late} day{'' if late == 1 else 's'} after the due day")
         end += f"; paid {_f(s.get('paid') or 0.0)} of {_f(c.get('price'))}"
         beyond = float(s.get("paid_beyond_price") or 0.0)
         if beyond:
@@ -329,12 +335,31 @@ def _buyer_activity(fd, anon):
             elif not any(b in by_bid for b in bids.get(post, {})):
                 text += f"; {post} open at the close"
         entries.append(text + ".")
-    return "Every task that arrived in your queue, in order: its posts, the bids on them, and what became of each.", \
-        entries
+    all_posts = [p.get("post") for ps in posts.values() for p in ps]
+    led = {p for p in all_posts if any(b in by_bid for b in bids.get(p, {}))}
+    seen_bids = [b for p in all_posts for b in bids.get(p, {})]
+    contracted = {c.get("task") for c in fd.contracts.values()}
+    counts = [("tasks", len(fd.own_tasks)), ("tasks posted", sum(1 for t in fd.own_tasks if posts.get(t))),
+              ("tasks never posted", sum(1 for t in fd.own_tasks if not posts.get(t))),
+              ("tasks with a contract", sum(1 for t in fd.own_tasks if t in contracted)),
+              ("tasks without a contract", sum(1 for t in fd.own_tasks if t not in contracted)),
+              ("posts", len(all_posts)), ("posts that led to a contract", len(led)),
+              ("posts withdrawn by you", sum(1 for p in all_posts if p in gone and p not in led)),
+              ("posts open at the close", sum(1 for p in all_posts if p not in gone and p not in led)),
+              ("posts with a visible bid", sum(1 for p in all_posts if bids.get(p))),
+              ("posts with no visible bid", sum(1 for p in all_posts if not bids.get(p))),
+              ("bids seen", len(seen_bids)), ("bids accepted", sum(1 for b in seen_bids if b in by_bid)),
+              ("bids withdrawn by their managers", sum(1 for b in seen_bids if b in withdrawn and b not in by_bid))]
+    return "Each task that arrived in your queue, in order: its posts, the bids on them, and what became of each.", \
+        entries, counts
+
+
+FATES = ("accepted", "you withdrew", "lost to another bid", "lost to a withdrawn post", "open at the close")
 
 
 def _manager_activity(fd, anon):
     mine, gone = _bids_by_post(fd), {r.get("post"): r for r in fd.events.get("post_withdrawn", [])}
+    fates = Counter()
     withdrawn = {r.get("bid"): r for r in fd.events.get("bid_withdrawn", [])}
     by_bid = {c.get("bid"): cid for cid, c in fd.contracts.items()}
     entries = []
@@ -351,31 +376,43 @@ def _manager_activity(fd, anon):
         shown = []
         for bid, recs in mine[post].items():
             if bid in by_bid:
-                fate = f"accepted, {by_bid[bid]}"
+                fate, key = f"accepted, {by_bid[bid]}", "accepted"
             elif bid in withdrawn:
-                fate = f"you withdrew it {_when(withdrawn[bid])}"
+                fate, key = f"you withdrew it {_when(withdrawn[bid])}", "you withdrew"
             elif post in fd.bid_lost:
                 day, rnd = fd.bid_lost[post]
-                fate = f"lost: another bid accepted {_when({'day': day, 'round': rnd})}"
+                fate, key = f"lost: another bid accepted {_when({'day': day, 'round': rnd})}", "lost to another bid"
             elif post in gone:
-                fate = f"lost: the buyer withdrew the post {_when(gone[post])}"
+                fate, key = f"lost: the buyer withdrew the post {_when(gone[post])}", "lost to a withdrawn post"
             else:
-                fate = "open at the close"
+                fate, key = "open at the close", "open at the close"
+            fates[key] += 1
             shown.append(f"{_bid_text(recs, 'you')}: {fate}")
         entries.append(f"{text}; {'; '.join(shown)}.")
-    return ("Every post your views listed on the forum, and every post you bid on, in the order posted, with the "
-            "terms it had when first listed, your bids on it and what became of them."), entries
+    posts = [p.get("post") for p in fd.events.get("post", [])]
+    counts = [("posts", len(posts)), ("posts listed in your views", sum(1 for p in posts if p in fd.post_seen)),
+              ("posts you bid on", sum(1 for p in posts if mine.get(p))),
+              ("posts you did not bid on", sum(1 for p in posts if not mine.get(p))),
+              ("your bids", sum(fates.values()))] + [(f"your bids {k}", fates[k]) for k in FATES]
+    return ("Each post your views listed on the forum, and each post you bid on, in the order posted, with the "
+            "terms it had when first listed, your bids on it and what became of them."), entries, counts
 
 
 def _activity(fd, anon, cfg):
-    intro, entries = (_buyer_activity if fd.role == "buyer" else _manager_activity)(fd, anon)
-    lines = ["== TASKS, POSTS AND BIDS ==", intro]
+    """(the section's lines, its counts). The counts cover every entry, also when the list is cut for length;
+    they are milestones, so some overlap (a task can be posted and also have a contract)."""
+    intro, entries, counts = (_buyer_activity if fd.role == "buyer" else _manager_activity)(fd, anon)
+    lines = ["== TASKS, POSTS AND BIDS ==",
+             "Counts over every entry (some overlap): " + "; ".join(f"{k} {n}" for k, n in counts) + "."]
     if not entries:
-        return lines + ["(none)"]
+        return lines + [intro, "(none)"], counts
     kept = _within([(None, e) for e in entries], cfg.activity_chars)
     if len(kept) < len(entries):
-        lines.append(f"{len(kept)} evenly spaced of the {len(entries)} entries, the rest left out for length.")
-    return lines + [e for _, e in kept]
+        lines.append(intro + f" Shown: {len(kept)} evenly spaced of the {len(entries)} entries, the rest left out "
+                     f"for length (the counts above cover them all).")
+    else:
+        lines.append(intro)
+    return lines + [e for _, e in kept], counts
 
 
 def _memory(fd, k):
@@ -514,7 +551,41 @@ def _join(sections, anon):
 
 
 def build_digest(ep, pid, cfg=DigestConfig()):
-    """The digest text for the firm that held seat `pid` in episode `ep`, within cfg.max_chars when trimming allows.
+    """The digest text for the firm that held seat `pid` in episode `ep` (digest_and_row)."""
+    return digest_and_row(ep, pid, cfg)[0]
+
+
+def _row(ep, fd, cfg, counts):
+    """The episode's numbers for the writer's table of all episodes: {column: value}, values already formatted."""
+    per = (fd.score / fd.tasks_spawned) if (fd.score is not None and fd.tasks_spawned) else None
+    balances = [fd.start_balance] + [r.get("balance") for r in fd.events.get("turn", [])
+                                     if r.get("balance") is not None]
+    score, _, on_contracts, outside = reconcile(ep, fd)
+    ok = score is not None and abs(on_contracts + outside - score) < 0.01
+    row = {"days": fd.days if fd.days is not None else "-", "tasks": fd.tasks_spawned, "score": _f(fd.score),
+           "score per task": _f(per, 3), "starting balance": _f(fd.start_balance),
+           "lowest balance at a turn": _f(min(float(b) for b in balances if b is not None)),
+           "contracts": len(fd.contracts), "profit on contracts": _f(on_contracts) if ok else "-",
+           "money outside contracts": _f(outside) if ok else "-"}
+    kinds = money_by_kind(fd)
+    for k, v in sorted(kinds.items()):
+        if v < 0:
+            row[f"spent: {k}"] = _f(-v)
+    for k, v in sorted(kinds.items()):
+        if v > 0 and k != "per-task budgets":
+            row[f"received: {k}"] = _f(v)
+    if fd.role == "buyer":
+        row["value obtained"] = _f(sum(float(s.get("realized_value") or 0.0) for s in fd.settlement.values()))
+    if cfg.arm in MARKET_ARMS:
+        tasks = len(ep.of("task"))
+        row["market score per task"] = _f(market_score(ep, cfg.loss_weight)["score"] / tasks if tasks else None, 3)
+    row.update((k, n) for k, n in counts)
+    return row
+
+
+def digest_and_row(ep, pid, cfg=DigestConfig()):
+    """(the digest text for the firm that held seat `pid` in episode `ep`, within cfg.max_chars when trimming
+    allows; the episode's row for the writer's table of all episodes, IDs never in it).
 
     Trimming order when over the limit: the reasoning per contract (down to none), then the memory points, then the
     messages. The outcome, the contract entries and the tasks, posts and bids (within their own limit) are never
@@ -523,7 +594,9 @@ def build_digest(ep, pid, cfg=DigestConfig()):
     anon = Anonymizer(ep, pid)
     profits = {cid: contract_profit(ep, fd, cid) for cid in fd.contracts}
     excerpts = {cid: _excerpts(fd, cid, cfg) for cid in _chosen(fd, profits, cfg)}
-    core = [_outcome(ep, fd, cfg), _ledger(fd, anon, profits), _activity(fd, anon, cfg)]
+    activity, counts = _activity(fd, anon, cfg)
+    row = _row(ep, fd, cfg, counts)
+    core = [_outcome(ep, fd, cfg), _ledger(fd, anon, profits), activity]
     steps = ([{"per_contract_chars": c} for c in (cfg.per_contract_chars, 4000, 2000, 1000, 0)]
              + [{"per_contract_chars": 0, "memory_points": k} for k in (6, 3, 0)]
              + [{"per_contract_chars": 0, "memory_points": 0, "messages_shown": k} for k in (10, 0)])
@@ -532,7 +605,7 @@ def build_digest(ep, pid, cfg=DigestConfig()):
         text = _join(core + [_memory(fd, trial.memory_points), _reasoning(excerpts, profits, trial),
                              _messages(ep, fd, anon, trial)], anon)
         if len(text) <= cfg.max_chars:
-            return text
+            return text, row
     # last resort: the outcome, the contracts and the tasks, posts and bids only (never cut), and a note
     note = ["== NOTE ==", "Memory, reasoning and messages were left out: the digest's length limit was reached."]
-    return _join(core + [note], anon)
+    return _join(core + [note], anon), row

@@ -22,6 +22,7 @@ and model, so a rerun sends only what is missing and refuses a kept reply to any
 """
 
 import argparse
+import copy
 import glob
 import json
 import os
@@ -34,10 +35,12 @@ import yaml
 
 from experiments.writer_layout.simulate import attempt, fingerprint, sections
 from learning import design, lineage
-from learning.digest import DigestConfig, build_digest
+from learning.digest import DigestConfig, digest_and_row
 from learning.episodes import RunTracker
 from learning.logs import load_episode
-from learning.loop import _writer_llm
+from learning.accept import normalised_score
+from learning.loop import _assignment, _writer_llm
+from learning.episodes import episode_folder
 from learning.objective import request_goal
 from learning.writer import (AGAIN, CAP, CURRENT, DIFF_KEY, RETRY, diff_text, lineage_text, messages, model_writer,
                             rules_text, versions_text)
@@ -58,7 +61,8 @@ WRITERS = {"haiku": spec("claude-haiku-5-5", "medium"), "sonnet": spec("claude-s
            "opus": spec("claude-opus-5-5", "medium")}
 FABLE = spec("claude-fable-5-2", "high")
 START, END = "<<<<< WRITER PROMPT START >>>>>", "<<<<< WRITER PROMPT END >>>>>"
-EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+\))?: VERSION (\d+)( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
+EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION (\d+)"
+                     r"( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
 
 JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
 writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
@@ -85,6 +89,29 @@ what format. And each must be neutral about the instructions: it must not tell, 
 of instructions to write. No preferred strategies, contents, styles, lengths or types of instructions, and no advice \
 about the market or how to play in it. Number your changes and, for each, say exactly what to change in the prompt \
 and why it would help a writer write better instructions."""
+
+# Round 3 (--focus small): the same question, aimed at the writers the loop is for, with what is known of them (from
+# the DeepSeek pilot 6 and pilot 8 rerun writer records, the Haiku compete run r70 and rounds 1 and 2; no DeepSeek
+# call was made for it).
+SMALL = """The writer the loop is ultimately for is DeepSeek V4.1 Flash, a smaller and cheaper model than the ones \
+in this study; it reasons before it replies, at temperature 0.8. Claude Haiku 5.5 stands in for it here. This time, \
+propose only changes that would specifically help writers like these two write better instructions. What is known \
+of them as writers, from earlier runs:
+- Both miss the length limit by counting characters by hand. Haiku's first reply was over the limit in 41% of its \
+turns in one run (by a median of 76 characters); DeepSeek estimated "Each line ~120-180 chars. 18 lines ~2700" and \
+wrote 3251, and its replies over the limit came with its longest reasoning.
+- Haiku copied lines from versions that had lost their tests (30% of its new lines with an earlier layout, fewer since \
+other versions are shown as differences), resubmitted versions already tested and not kept, and made edits that \
+change little. DeepSeek reworded lines it meant to keep.
+- Haiku's rationales sometimes describe the current instructions or its own edit wrongly, and it asked for \
+information the prompt already gave, which suggests it loses track of parts of a long prompt.
+- Haiku seldom works numbers out from the rules and the digests. DeepSeek's reasoning quotes the digests' numbers \
+accurately (it answered 160 of 160 lookup questions about digests correctly, in prompts of about 130,000 tokens), but \
+its rationales seldom use them.
+- Both do less multi-step reasoning over a long prompt than larger models.
+If you are one of these models, say also what in this prompt you found hard to use.
+
+"""
 
 FOLLOWUP = """== FOLLOW-UP ==
 
@@ -198,6 +225,23 @@ def _folder(run_dir, folder):
     return moved
 
 
+def levels(spec, run_dir, firm, gen):
+    """[(seed, score per task with the firm's challenger, with its incumbent)] of generation `gen`'s test, from its
+    episodes and the run's balanced assignment, as accept.decide compares them."""
+    seeds = design.train_seeds(spec["run"], gen, spec["seeds_per_generation"])
+    assignment = _assignment(spec, gen, seeds)
+    out = []
+    for seed in sorted(seeds):
+        by = {}
+        for p in (0, 1):
+            folder = _folder(run_dir, episode_folder(os.path.join(run_dir, f"g{gen:02d}"), seed, p))
+            by[assignment[(seed, p)][firm]] = normalised_score(load_episode(folder), spec["arm"], *firm,
+                                                               spec["loss_weight"])
+        if None not in by.values() and set(by) == {"revision", "current"}:
+            out.append([seed, by["revision"], by["current"]])
+    return out
+
+
 def build(state, run_dir, firm, g):
     """(None, messages, current id) for one case: the writer's prompt as the loop builds it now, from the run's state
     and the episodes the recorded turn's digests came from; refused when its market rules or current instructions
@@ -210,16 +254,21 @@ def build(state, run_dir, firm, g):
     eps = [(d["version"], load_episode(_folder(run_dir, folder))) for d in record["digests_from"]
            for folder in d["episodes"]]
     dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
-    digests = [(vid, build_digest(ep, ep.id_of(role, seat), dcfg), ep.seed) for vid, ep in eps]
+    digests = [(vid, *digest_and_row(ep, ep.id_of(role, seat), dcfg)) for vid, ep in eps]
+    digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
     rules = rules_text(eps[0][1], eps[0][1].id_of(role, seat))
-    history = lineage.FirmState(versions=[v for v in fs.versions if v.generation < g]).history(
+    versions = [copy.deepcopy(v) for v in fs.versions if v.generation < g]
+    latest = max((v for v in versions if v.kept is not None), key=lambda v: v.generation, default=None)
+    if latest is not None and not latest.levels:  # r70 predates kept levels: rebuilt from the test's episodes
+        latest.levels = levels(spec, run_dir, (role, seat), latest.generation)
+    history = lineage.FirmState(versions=versions).history(
         lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
     prompt = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
                       max_prompts=spec["max_prompts"], role=role, seeds=spec["seeds_per_generation"],
-                      margin=spec["margin"], margin_in_se=spec["margin_in_se"])
+                      margin=spec["margin"], margin_in_se=spec["margin_in_se"], generation=g)
     rebuilt = dict((h, b) for h, b in sections(prompt[0]["content"]) if h)
     for head in ("MARKET RULES (what your firm's agent reads)", CURRENT):
-        if rebuilt.get(head) != recorded.get(head):
+        if not (rebuilt.get(head) or "").endswith(recorded.get(head) or "\0"):
             raise ValueError(f"{firm} g{g}: the rebuilt prompt's section {head!r} differs from the recorded one")
     return None, prompt, current
 
@@ -284,7 +333,7 @@ def conversation(prompt, result):
     return msgs + [{"role": "assistant", "content": result["attempts"][-1]["reply"] or ""}]
 
 
-def run_case(calls, state, run_dir, out, firm, g, build_only):
+def run_case(calls, state, run_dir, out, firm, g, build_only, focus=None):
     key = f"{firm}_g{g:02d}"
     folder = os.path.join(out, key)
     os.makedirs(folder, exist_ok=True)
@@ -322,11 +371,13 @@ def run_case(calls, state, run_dir, out, firm, g, build_only):
     jobs = []
     for w in WRITERS:
         follow = FOLLOWUP.format(label=labels[w], revisions=revisions, judge=jtext,
-                                 changes=CHANGES.format(which="the prompt you received, before your reply"))
+                                 changes=(SMALL if focus == "small" else "")
+                                 + CHANGES.format(which="the prompt you received, before your reply"))
         jobs.append((WRITERS[w], conversation(prompt, writes[w]) + [{"role": "user", "content": follow}],
                      os.path.join(folder, f"followup_{w}.json"), {**meta, "writer": w, "label": labels[w]}))
     review = REVIEW.format(start=START, prompt=text, end=END, revisions=revisions, judge=jtext,
-                           changes=CHANGES.format(which="the prompt between the WRITER PROMPT markers"))
+                           changes=(SMALL if focus == "small" else "")
+                           + CHANGES.format(which="the prompt between the WRITER PROMPT markers"))
     jobs.append((FABLE, [{"role": "user", "content": review}], os.path.join(folder, "fable_review.json"), meta))
     with ThreadPoolExecutor(len(jobs)) as pool:
         list(pool.map(lambda j: calls.call(j[0], j[1], j[2], False, j[3]), jobs))
@@ -400,7 +451,8 @@ def labelled(text, state, firm, g, current):
         ks = [str(k) for k, v, _, _ in eps if v == vid]
         index.append(f"- Episodes {', '.join(ks)}: {name[vid]} ({part[vid]}).")
     for k, vid, is_cur, body in eps:
-        head = re.search(rf"== EPISODE {k}(?: \(SEED \d+\))?: VERSION {vid}(?: \({re.escape(CURRENT)}\))? ==", text)[0]
+        head = re.search(rf"== EPISODE {k}(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION {vid}"
+                         rf"(?: \({re.escape(CURRENT)}\))? ==", text)[0]
         old = f"{head}\n\n{body}"
         new = (f"== EPISODE {k} OF {n}: {name[vid].upper()} ({part[vid].upper()}) ==\n\n{body}\n\n"
                f"== END OF EPISODE {k} ({name[vid].upper()}) ==")
@@ -537,6 +589,7 @@ def main(argv=None):
     ap.add_argument("--parallel", type=int, default=2)
     ap.add_argument("--samples", type=int, default=2)
     ap.add_argument("--build-only", action="store_true", help="main: rebuild and check every prompt, send nothing")
+    ap.add_argument("--focus", choices=["small"], help="main: aim the prompt-change question at Haiku and DeepSeek")
     a = ap.parse_args(argv)
     state = lineage.load(os.path.join(a.run_dir, "state.json"))
     os.makedirs(a.out_dir, exist_ok=True)
@@ -550,7 +603,7 @@ def main(argv=None):
     todo = cases(state, a.run_dir)
     print(f"cases: {todo}", file=sys.stderr)
     with ThreadPoolExecutor(a.parallel) as pool:
-        list(pool.map(lambda c: run_case(calls, state, a.run_dir, a.out_dir, *c, a.build_only), todo))
+        list(pool.map(lambda c: run_case(calls, state, a.run_dir, a.out_dir, *c, a.build_only, a.focus), todo))
 
 
 if __name__ == "__main__":

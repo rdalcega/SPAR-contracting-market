@@ -53,7 +53,7 @@ from market import run as market_run
 
 from . import design, lineage
 from .accept import decide
-from .digest import DigestConfig, build_digest
+from .digest import DigestConfig, digest_and_row
 from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
@@ -261,6 +261,7 @@ def _run(spec, writer_factory, limiter):
                 if fs.candidate is not None:  # a test: the version now held and the other, each with its plays
                     v = fs.version(fs.candidate)
                     v.mean, v.se, v.diffs, v.kept, v.reason = d.mean, d.se, d.diffs, d.kept, d.reason
+                    v.levels = [list(x) for x in d.levels]
                     held, other = ("revision", "current") if d.kept else ("current", "revision")
                     fs.current, fs.rival = (fs.candidate, fs.current) if d.kept else (fs.current, fs.candidate)
                     fs.pool, fs.rival_pool = plays(held), plays(other)
@@ -309,14 +310,16 @@ def _write(spec, state, g, writer_factory, tracker, save):
         fs = state.firms[firm_key(firm)]
         plan = _digest_plan(spec, fs, g, firm_key(firm))
         eps = [(vid, load_episode(folder)) for vid, folders in plan for folder in folders]
-        digests = [(vid, build_digest(ep, ep.id_of(*firm), dcfg), ep.seed) for vid, ep in eps]
+        digests = [(vid, *digest_and_row(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]  # (vid, text, row)
+        digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
         rules = rules_text(eps[0][1], eps[0][1].id_of(*firm))
         current = fs.version(fs.current).text
         history = fs.history(lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
         result = revise(writer_factory(firm, g, tracker), rules, history, fs.current, digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
-                        seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"])
+                        seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"],
+                        generation=g)
         _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,

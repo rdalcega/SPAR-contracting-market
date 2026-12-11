@@ -31,7 +31,7 @@ import sys
 import yaml
 
 from . import design
-from .digest import DigestConfig, build_digest
+from .digest import DigestConfig, digest_and_row
 from .episodes import RunTracker, episode_folder, only_one
 from .firm import contract_profit, firm_data
 from .lineage import change
@@ -161,7 +161,9 @@ def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
             continue
         eps = [load_episode(episode_folder(baseline_dir, s, 0)) for s in seeds]
         pids = [ep.id_of(*firm) for ep in eps]
-        digests = [(0, build_digest(ep, pid, DigestConfig(arm=arm))) for ep, pid in zip(eps, pids)]
+        # no rows, so no table of all the episodes: it would answer the reading questions in one place, and the check
+        # is whether the writer reads each digest where it stands
+        digests = [(0, digest_and_row(ep, pid, DigestConfig(arm=arm))[0], ep.seed) for ep, pid in zip(eps, pids)]
         rules = rules_text(eps[0], pids[0])
         current, versions = START[firm[0]], start(firm[0])
         drawn = "Each episode was drawn from a batch of markets played with your firm's starting instructions."

@@ -176,3 +176,44 @@ def test_a_memory_entry_the_same_as_the_one_before_is_shown_as_such():
     lines = _memory(fd, 10)
     assert lines[2:] == ["- day 1, round 1: A", "- day 2, round 1: (the same as the entry above)",
                          "- day 3, round 1: B", "- day 4, round 1: A"]
+
+
+def test_the_tasks_section_counts_every_entry_even_when_its_list_is_cut_and_the_row_holds_them(episodes):
+    from learning.digest import digest_and_row
+    for _, folder, pid in cases(episodes):
+        ep = load_episode(folder)
+        fd = firm_data(ep, pid)
+        full, row = digest_and_row(ep, pid, DigestConfig(max_chars=10**9, activity_chars=10**9))
+        cut, cut_row = digest_and_row(ep, pid, DigestConfig(max_chars=10**9, activity_chars=300))
+        assert row == cut_row, (folder, pid)  # the counts cover every entry, whatever is shown
+        section = cut.split("== TASKS, POSTS AND BIDS ==")[1]
+        assert section.lstrip().startswith("Counts over every entry (some overlap): "), (folder, pid)
+        if fd.role == "buyer":
+            assert row["tasks"] == len(fd.own_tasks) == row["tasks posted"] + row["tasks never posted"]
+            assert row["tasks"] == row["tasks with a contract"] + row["tasks without a contract"]
+            assert row["posts"] == row["posts with a visible bid"] + row["posts with no visible bid"]
+        else:
+            assert row["your bids"] == sum(row[f"your bids {k}"] for k in
+                                           ("accepted", "you withdrew", "lost to another bid", "lost to a withdrawn post",
+                                            "open at the close")), (folder, pid)
+            assert row["posts"] == row["posts you bid on"] + row["posts you did not bid on"]
+        assert row["contracts"] == len(fd.contracts) and float(row["lowest balance at a turn"]) <= fd.start_balance
+        if "Shown:" in section.split("\n- ")[0]:
+            assert "the counts above cover them all" in section
+        assert not any(isinstance(v, str) and ("B-" in v or "M-" in v) for v in row.values())
+
+
+def test_each_received_result_says_how_many_days_after_its_due_day(episodes):
+    seen = 0
+    for _, folder, pid in cases(episodes):
+        ep = load_episode(folder)
+        fd = firm_data(ep, pid)
+        text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
+        for cid, s in fd.settlement.items():
+            if s.get("receive_day") is None or s.get("days_late") is None:
+                continue
+            late = s["days_late"]
+            want = ", on time" if not late else f", {late} day{'' if late == 1 else 's'} after the due day"
+            assert f"result received day {s['receive_day']}{want}" in text, (folder, pid, cid)
+            seen += 1
+    assert seen
