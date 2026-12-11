@@ -53,7 +53,7 @@ from market import run as market_run
 
 from . import design, lineage
 from .accept import decide
-from .digest import DigestConfig, contract_rows, digest_and_row
+from .digest import DigestConfig, digest_and_row
 from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
@@ -311,8 +311,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
         plan = _digest_plan(spec, fs, g, firm_key(firm))
         eps = [(vid, load_episode(folder)) for vid, folders in plan for folder in folders]
         digests = [(vid, *digest_and_row(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]  # (vid, text, row)
-        digests = [(vid, text, ep.seed, row, contract_rows(ep, ep.id_of(*firm)))
-                   for (vid, text, row), (_, ep) in zip(digests, eps)]
+        digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
         rules = rules_text(eps[0][1], eps[0][1].id_of(*firm))
         current = fs.version(fs.current).text
         history = fs.history(lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))

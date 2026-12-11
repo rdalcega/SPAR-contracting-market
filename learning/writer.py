@@ -60,7 +60,7 @@ CAP = 3000
 MAX_PROMPTS = 8  # versions shown at most (the spec's max_prompts)
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-11c"
+WRITER_PROMPT = "2026-12-11d"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -424,15 +424,13 @@ def episodes_text(digests, current, role, drawn=None):
     return "\n".join(lines)
 
 
-def _opening(role, n, cap=CAP, table=False, contracts=False):
+def _opening(role, n, cap=CAP, table=False):
     """OPENING for a firm of this role and n digests, worded for one digest or several, with the sections' headings
-    in order (table, contracts: whether the table of all the episodes, and that of the firm's contracts, are among
-    them)."""
+    in order (table: whether the table of all the episodes is among them)."""
     digests = "a digest of one recent market" if n == 1 else f"digests of {n} recent markets"
     sections = ("MARKET RULES (what your firm's agent reads); YOUR FIRM'S CURRENT INSTRUCTIONS; VERSIONS OF YOUR "
                 "FIRM'S INSTRUCTIONS (those tested so far); HOW VERSIONS ARE TESTED; TESTS BETWEEN VERSIONS; NOTES ON "
                 "READING THE EPISODES BELOW; " + ("ALL THE EPISODES BELOW, IN ONE TABLE; " if table else "")
-                + (f"{CONTRACTS}; " if contracts else "")
                 + ("EPISODE 1" if n == 1 else f"EPISODE 1 to EPISODE {n}") + f" ({digests} your firm took part in)"
                 + MAP_END)
     return OPENING.format(role=role, sections=sections, those="digest" if n == 1 else "digests",
@@ -494,7 +492,7 @@ def parts_text(text):
 
 
 def version_role(versions, vid, current):
-    """A version's part, as the episodes it was played in are labelled: the current one, or its part in its latest
+    """A version's part, as the episodes it was played in are headed: the current one, or its part in its latest
     test against the current one."""
     if vid == current:
         return "current"
@@ -505,26 +503,6 @@ def version_role(versions, vid, current):
     return "challenger, not kept" if test["id"] == vid else "incumbent, replaced by the current one"
 
 
-CONTRACTS = "YOUR FIRM'S CONTRACTS IN THE EPISODES BELOW, IN ONE TABLE"
-
-
-def contracts_text(digests, versions, current):
-    """T1: one row per contract of the firm in the digests shown (digest.contract_rows, each digest's fifth part), in
-    episode order, each with its episode and its version's number and part (version_role)."""
-    rows = [(k, d[0], r) for k, d in enumerate(digests, 1) for r in d[4]]
-    intro = ("One row per contract your firm was party to in the episodes below, episode by episode, in the order "
-             "they were made, with the figures of that episode's CONTRACTS section. The version column gives the "
-             "version of your firm's instructions its agent followed in that episode, and that version's part. The "
-             "same contract ID can recur in different episodes.")
-    if not rows:
-        return intro + "\n(none)"
-    keys = list(rows[0][2])
-    lines = [" | ".join(["episode", "version"] + keys)]
-    lines += [" | ".join([str(k), f"{vid} ({version_role(versions, vid, current)})"] + [r[key] for key in keys])
-              for k, vid, r in rows]
-    return intro + "\n" + "\n".join(lines)
-
-
 def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_weight=LOSS_WEIGHT,
              max_prompts=MAX_PROMPTS, *, role, seeds=8, margin=0.0, margin_in_se=False, drawn=None, generation=None,
              skipped=None):
@@ -533,8 +511,8 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     notes on reading the digests, a table of all of them (when each carries its row), the digests (paired: a seed's
     two plays together), the current instructions again, and the request last. versions: as versions_text; current:
     the current version's id; digests: [(version id, digest text)], [(version id, digest text, seed)] or [(version
-    id, digest text, seed, row)] (digest.digest_and_row) or [(..., row, contract rows)] (digest.contract_rows),
-    a table of the firm's contracts following that of the episodes when every digest carries its rows; seeds, margin, margin_in_se: the run's test
+    id, digest text, seed, row)] (digest.digest_and_row); each digest is headed with its version's part
+    (version_role); seeds, margin, margin_in_se: the run's test
     (process_text); drawn: how the digests were drawn, when not the loop's way; generation: the generation the
     revision is written for, so the tests list the generations without one; skipped: why each had none
     (tests_text)."""
@@ -544,8 +522,7 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     digests = paired(digests)
     shown = {(d[2], d[0]): k for k, d in enumerate(digests, 1) if len(d) > 2 and d[2] is not None}
     parts = [
-        _opening(role, len(digests), cap, table=bool(digests) and all(len(d) > 3 for d in digests),
-                 contracts=bool(digests) and all(len(d) > 4 for d in digests)),
+        _opening(role, len(digests), cap, table=bool(digests) and all(len(d) > 3 for d in digests)),
         "== MARKET RULES (what your firm's agent reads) ==", RULES_NOTE + "\n\n" + rules,
         f"== {CURRENT} ==", text or "(none yet)",
         "== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==",
@@ -558,15 +535,14 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
         parts += ["== ALL THE EPISODES BELOW, IN ONE TABLE ==",
                   "The numbers of each episode's OUTCOME and of its TASKS, POSTS AND BIDS counts, side by side:\n"
                   + overview_text(digests)]
-    if digests and all(len(d) > 4 for d in digests):
-        parts += [f"== {CONTRACTS} ==", contracts_text(digests, versions, current)]
     seen = {}
     for k, d in enumerate(digests, 1):
         seed = d[2] if len(d) > 2 else None
         head = "" if seed is None else f" (SEED {seed}" + (
             f"; same seed as episode {seen[seed]})" if seed in seen else ")")
         seen.setdefault(seed, k)
-        parts += [f"== EPISODE {k}{head}: VERSION {d[0]}{f' ({CURRENT})' if d[0] == current else ''} ==", d[1]]
+        part = CURRENT if d[0] == current else version_role(versions, d[0], current).upper()
+        parts += [f"== EPISODE {k}{head}: VERSION {d[0]} ({part}) ==", d[1]]
     length = len(text or "")
     parts += [f"== {AGAIN} ==", text or "(none yet)",
               "== REQUEST ==", REQUEST.format(cap=cap, goal=request_goal(arm, loss_weight), length=length,

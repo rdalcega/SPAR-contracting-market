@@ -231,7 +231,7 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
         assert read[(firm, 1)].count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
         second = read[(firm, 2)]
         assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4
-        assert second.count(": VERSION 1 ==") == 4
+        assert second.count(": VERSION 1 (CHALLENGER, NOT KEPT) ==") == 4
         assert re.search(r"-- VERSION 1 \(written for generation 1; \d+ characters; tested in generation 1 against "
                          r"version 0: not kept, measured effect \+0\.000 per task \(standard error 0\.000, 8 seeds\)\) "
                          r"--\n@ at the start:\n\+ Rule 1-", second)
@@ -299,7 +299,8 @@ def test_the_writers_prompt_opens_with_its_role_the_same_in_every_arm():
         assert opening.startswith("You are part of a firm that is a manager in a small online market.")
         assert "digests of 3 recent markets" in opening and 'the instructions and the digests, "you" means' in opening
         assert "{" not in opening and "== " not in opening  # filled in, and no heading of its own
-        assert rest.rindex("== REQUEST ==") > rest.rindex("== EPISODE 3: VERSION 0 ==")  # the request stays last
+        assert rest.rindex("== REQUEST ==") > rest.rindex(
+            "== EPISODE 3: VERSION 0 (INCUMBENT, REPLACED BY THE CURRENT ONE) ==")  # the request stays last
     assert len({t.split("\n\n== MARKET RULES")[0] for t in prompts.values()}) == 1  # neutral: the same in every arm
     one = messages("R", V0, 0, [(0, "d")], role="buyer")[0]["content"]
     assert "a buyer in a small" in one and "EPISODE 1 (a digest of one recent market your firm took part in)" in one
@@ -421,31 +422,17 @@ def test_the_request_gives_each_lines_length_numbered_as_a_retry_numbers_them_an
     assert 'line 7 (' in said and 'line 3 ("1. Bid on every post that...") 56' in said  # the same numbering
 
 
-def test_the_contracts_table_labels_each_version_and_follows_the_episodes_table():
-    from learning.writer import CONTRACTS, messages, version_role
-    rows = {"score": "1.00"}
-    c = lambda cid, p: {"contract": cid, "with": "Buyer 1", "terms": "escrow at 20.00", "signed": "day 1, round 1",
-                        "due day": "5", "received": "day 4, on time", "outcome": "released", "paid": "20.00",
-                        "your profit": p}
-    played = [(1, "d1", 10200, rows, [c("contract-1", "3.00")]), (2, "d2", 10200, rows, [c("contract-1", "-1.00")]),
-              (1, "d3", 10201, rows, [])]
-    text = messages("RULES", LOST, 1, played, role="manager")[0]["content"]
-    table = text.split(f"== {CONTRACTS} ==\n\n")[1].split("\n\n== ")[0]
-    assert table.splitlines()[1:] == [
-        "episode | version | contract | with | terms | signed | due day | received | outcome | paid | your profit",
-        "1 | 1 (current) | contract-1 | Buyer 1 | escrow at 20.00 | day 1, round 1 | 5 | day 4, on time | released | "
-        "20.00 | 3.00",
-        "2 | 2 (challenger, not kept) | contract-1 | Buyer 1 | escrow at 20.00 | day 1, round 1 | 5 | day 4, on time | "
-        "released | 20.00 | -1.00"]
-    assert text.index("== ALL THE EPISODES BELOW, IN ONE TABLE ==") < text.index(f"== {CONTRACTS} ==") < \
-        text.index("== EPISODE 1")
-    assert f"; {CONTRACTS}; EPISODE 1 to EPISODE 3" in text.split("\n\n== MARKET RULES")[0]
-    assert CONTRACTS not in messages("RULES", LOST, 1, [d[:4] for d in played], role="manager")[0]["content"]
+def test_each_episode_heading_names_its_versions_part():
+    from learning.writer import messages, version_role
+    text = messages("RULES", LOST, 1, PLAYED, role="manager")[0]["content"]
+    heads = [line for line in text.splitlines() if line.startswith("== EPISODE ")]
+    assert heads == ["== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==",
+                     "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (CHALLENGER, NOT KEPT) ==",
+                     "== EPISODE 3 (SEED 10201): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==",
+                     "== EPISODE 4 (SEED 10201; same seed as episode 3): VERSION 2 (CHALLENGER, NOT KEPT) =="]
     assert version_role(TESTED, 0, 1) == "incumbent, replaced by the current one"
     assert version_role(LOST, 0, 2) == "not the current one"  # never tested against each other
-    empty = messages("RULES", LOST, 1, [(1, "d1", 1, rows, [])], role="manager")[0]["content"]
-    assert f"== {CONTRACTS} ==" in empty and "\n(none)" in empty
-
+    assert "CONTRACTS IN THE EPISODES BELOW" not in text
 
 def test_the_diff_key_says_what_it_ignores_and_the_notes_what_the_digests_cannot_show():
     from learning.writer import DIFF_KEY, diff_text, messages
@@ -474,7 +461,7 @@ def test_the_notes_say_which_episodes_share_a_seed_and_what_a_contracts_profit_i
     assert "episodes 1, 3 with version 1 (the current instructions); episodes 2, 4 with version 2" in notes
     assert "Episodes played on the same seed: 1 and 2 (seed 10200); 3 and 4 (seed 10201). This is chance" in notes
     assert "The two plays of a seed are placed next to each other below." in notes
-    assert "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 ==" in _prompt()
+    assert "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (CHALLENGER, NOT KEPT) ==" in _prompt()
     assert "a label names the same firm in every episode" in notes and "its own writer" in notes
     assert "your profit on a contract is what you were paid on it" in notes
     assert "== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==" in _prompt()

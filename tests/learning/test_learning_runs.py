@@ -175,7 +175,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"}
     with pytest.raises(ValueError, match="started with in writer_prompt; .*as diffs.*commit fffbaba"):
         check_resume(before_diffs, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11c'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11d'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
 
 
@@ -740,7 +740,7 @@ def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versi
     fs = firm_after_two_tests()
     plan, text = writer_prompt(tmp_path, "sham", fs)
     assert [(vid, len(folders)) for vid, folders in plan] == [(1, 8)] and set(plan[0][1]) == set(fs.pool)
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8 and ": VERSION 2 ==" not in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8 and ": VERSION 2 (" not in text
     assert not any(folder in text for folder in fs.rival_pool)
     tests = text.split("== TESTS BETWEEN VERSIONS ==")[1].split("== NOTES ON READING")[0]
     assert "version 1 (challenger) against version 0 (incumbent): challenger kept." in tests
@@ -764,8 +764,8 @@ def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versio
             f"on {on} +0.310 per task (standard error 0.470, 8 seeds).") in text
     assert (f"- generation 2: version 2 (challenger) against version 1 (incumbent): challenger not kept; measured "
             f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds).") in text
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4 and text.count(": VERSION 2 ==") == 4
-    assert text.index(": VERSION 2 ==") > text.rindex(": VERSION 1 (")  # the current version's digests first
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4 and text.count(": VERSION 2 (CHALLENGER, NOT KEPT) ==") == 4
+    assert text.index(": VERSION 2 (") > text.rindex(": VERSION 1 (")  # the current version's digests first
     odd, _ = writer_prompt(tmp_path, arm, fs, digests=5)
     assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
 
@@ -826,7 +826,7 @@ def test_the_cap_on_versions_shown_never_drops_the_current_one(tmp_path):
     fs.rival_pool = [f"g11/s{s}_p1/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
     versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
-    assert text.count(": VERSION 3 ==") == 4 and "+ Rule 3: " in versions  # its digests: never left out
+    assert text.count(": VERSION 3 (INCUMBENT, REPLACED BY THE CURRENT ONE) ==") == 4 and "+ Rule 3: " in versions  # its digests: never left out
     assert "left out: 0, 1, 2, 4. Their" in versions  # 5 to 10 fill the cap, with 3 and 11
 
 

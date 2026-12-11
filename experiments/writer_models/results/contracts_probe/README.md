@@ -36,3 +36,7 @@ measure whether the table changes revisions.
 Files:
 - `<firm>_g<gen>_<layout>_<sample>.json`: each reply, with its questions and answers;
 - `scores.json`: the tally.
+
+Outcome: on this result the user chose to drop T1 from the writer prompt (layout 2026-12-11d). Instead, each
+episode heading now names its version's part ("VERSION 10 (INCUMBENT, REPLACED BY THE CURRENT ONE)"). The table's code
+stays in `run.py` (`contract_rows`, `with_contracts`, `build(..., contracts=True)`) so the probe can be rerun.

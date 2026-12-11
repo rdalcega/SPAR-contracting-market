@@ -583,37 +583,6 @@ def _row(ep, fd, cfg, counts):
     return row
 
 
-def contract_rows(ep, pid):
-    """One row per contract the firm that held seat `pid` was party to, in the order they were made, with the
-    figures its digest's CONTRACTS section gives them (for the writer's table of every contract shown)."""
-    fd = firm_data(ep, pid)
-    anon = Anonymizer(ep, pid)
-    rows = []
-    for cid in fd.contracts:
-        c, s = fd.contracts[cid], fd.settlement.get(cid, {})
-        terms = f"{c.get('form')} at {_f(c.get('price'))}"
-        if c.get("threshold") is not None:
-            terms += f", threshold {_f(c.get('threshold'), 0)}"
-        if c.get("setup_fee"):
-            terms += f", setup fee {_f(c.get('setup_fee'))} paid by {'you' if fd.role == 'buyer' else 'the buyer'}"
-        late = s.get("days_late")
-        received = "-" if s.get("receive_day") is None else f"day {s['receive_day']}" + (
-            "" if late is None else ", on time" if not late else f", {late} day{'' if late == 1 else 's'} late")
-        paid = _f(s.get("paid") or 0.0)
-        if float(s.get("paid_beyond_price") or 0.0):
-            paid += f" and {_f(s.get('paid_beyond_price'))} beyond the price"
-        if float(s.get("refunded") or 0.0):
-            paid += f"; refunded {_f(s.get('refunded'))}"
-        row = {"contract": cid, "with": anon.label(c.get("manager") if fd.role == "buyer" else c.get("buyer")),
-               "terms": terms, "signed": _when(c), "due day": str(c.get("due")), "received": received,
-               "outcome": str(s.get("outcome") or "-"), "paid": paid}
-        if fd.role == "buyer":
-            row["value to you"] = _f(s.get("realized_value"))
-        row["your profit"] = _f(contract_profit(ep, fd, cid))
-        rows.append({k: anon.text(str(v)) for k, v in row.items()})  # the digest's own firewall on every cell
-    return rows
-
-
 def digest_and_row(ep, pid, cfg=DigestConfig()):
     """(the digest text for the firm that held seat `pid` in episode `ep`, within cfg.max_chars when trimming
     allows; the episode's row for the writer's table of all episodes, IDs never in it).

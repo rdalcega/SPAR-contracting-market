@@ -37,14 +37,16 @@ import yaml
 
 from experiments.writer_layout.simulate import attempt, fingerprint, sections
 from learning import design, lineage
-from learning.digest import DigestConfig, contract_rows, digest_and_row
+from learning.anonymize import Anonymizer
+from learning.digest import DigestConfig, _f, _when, digest_and_row
+from learning.firm import contract_profit, firm_data
 from learning.episodes import RunTracker
 from learning.logs import load_episode
 from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CONTRACTS, CURRENT, MAP_END, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
+from learning.writer import (AGAIN, CAP, CURRENT, MAP_END, paired, version_role, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
                             rules_text, versions_text)
 from market import models
 
@@ -64,7 +66,7 @@ WRITERS = {"haiku": spec("claude-haiku-5-5", "medium"), "sonnet": spec("claude-s
 FABLE = spec("claude-fable-5-2", "high")
 START, END = "<<<<< WRITER PROMPT START >>>>>", "<<<<< WRITER PROMPT END >>>>>"
 EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION (\d+)"
-                     r"( \(YOUR FIRM'S CURRENT INSTRUCTIONS\))? ==")
+                     r"(?: \((YOUR FIRM'S CURRENT INSTRUCTIONS)\)| \([A-Z ,]+\))? ==")
 
 JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
 writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
@@ -244,9 +246,9 @@ def levels(spec, run_dir, firm, gen):
     return out
 
 
-def build(state, run_dir, firm, g, contracts=True):
+def build(state, run_dir, firm, g, contracts=False):
     """(None, messages, current id) for one case: the writer's prompt as the loop builds it now, from the run's state
-    and the episodes the recorded turn's digests came from (without the table of the firm's contracts when not
+    and the episodes the recorded turn's digests came from (with the probe's table of the firm's contracts when
     `contracts`); refused when its market rules or current instructions differ from the recorded prompt's."""
     record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
     recorded = dict((h, b) for h, b in sections(record["attempts"][0]["messages"][0]["content"]) if h)
@@ -257,8 +259,7 @@ def build(state, run_dir, firm, g, contracts=True):
            for folder in d["episodes"]]
     dcfg = DigestConfig(arm=spec["arm"], loss_weight=spec["loss_weight"])
     digests = [(vid, *digest_and_row(ep, ep.id_of(role, seat), dcfg)) for vid, ep in eps]
-    digests = [(vid, text, ep.seed, row) + ((contract_rows(ep, ep.id_of(role, seat)),) if contracts else ())
-               for (vid, text, row), (_, ep) in zip(digests, eps)]
+    digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
     rules = rules_text(eps[0][1], eps[0][1].id_of(role, seat))
     versions = [copy.deepcopy(v) for v in fs.versions if v.generation < g]
     latest = max((v for v in versions if v.kept is not None), key=lambda v: v.generation, default=None)
@@ -269,6 +270,10 @@ def build(state, run_dir, firm, g, contracts=True):
     prompt = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
                       max_prompts=spec["max_prompts"], role=role, seeds=spec["seeds_per_generation"],
                       margin=spec["margin"], margin_in_se=spec["margin_in_se"], generation=g)
+    if contracts:  # the probe's table (T1, 2026-12-11c), dropped from the writer's prompt after it
+        shown = paired([d + (contract_rows(ep, ep.id_of(role, seat)),) for d, (_, ep) in zip(digests, eps)])
+        prompt = [{"role": "user", "content": with_contracts(prompt[0]["content"], [d[0] for d in shown],
+                                                             [d[4] for d in shown], history, current)}]
     rebuilt = dict((h, b) for h, b in sections(prompt[0]["content"]) if h)
     for head in ("MARKET RULES (what your firm's agent reads)", CURRENT):
         if not (rebuilt.get(head) or "").endswith(recorded.get(head) or "\0"):
@@ -458,7 +463,7 @@ def labelled(text, state, firm, g, current):
         index.append(f"- Episodes {', '.join(ks)}: {name[vid]} ({part[vid]}).")
     for k, vid, is_cur, body in eps:
         head = re.search(rf"== EPISODE {k}(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION {vid}"
-                         rf"(?: \({re.escape(CURRENT)}\))? ==", text)[0]
+                         rf"(?: \([A-Z' ,]+\))? ==", text)[0]
         old = f"{head}\n\n{body}"
         new = (f"== EPISODE {k} OF {n}: {name[vid].upper()} ({part[vid].upper()}) ==\n\n{body}\n\n"
                f"== END OF EPISODE {k} ({name[vid].upper()}) ==")
@@ -509,6 +514,69 @@ def run_probe(calls, state, run_dir, out, samples):
 
 
 # --- contracts: does Haiku read the firm's contracts better with the table of them? ---
+
+CONTRACTS = "YOUR FIRM'S CONTRACTS IN THE EPISODES BELOW, IN ONE TABLE"
+
+
+def contract_rows(ep, pid):
+    """One row per contract the firm that held seat `pid` was party to, in the order they were made, with the
+    figures its digest's CONTRACTS section gives them (for the writer's table of every contract shown)."""
+    fd = firm_data(ep, pid)
+    anon = Anonymizer(ep, pid)
+    rows = []
+    for cid in fd.contracts:
+        c, s = fd.contracts[cid], fd.settlement.get(cid, {})
+        terms = f"{c.get('form')} at {_f(c.get('price'))}"
+        if c.get("threshold") is not None:
+            terms += f", threshold {_f(c.get('threshold'), 0)}"
+        if c.get("setup_fee"):
+            terms += f", setup fee {_f(c.get('setup_fee'))} paid by {'you' if fd.role == 'buyer' else 'the buyer'}"
+        late = s.get("days_late")
+        received = "-" if s.get("receive_day") is None else f"day {s['receive_day']}" + (
+            "" if late is None else ", on time" if not late else f", {late} day{'' if late == 1 else 's'} late")
+        paid = _f(s.get("paid") or 0.0)
+        if float(s.get("paid_beyond_price") or 0.0):
+            paid += f" and {_f(s.get('paid_beyond_price'))} beyond the price"
+        if float(s.get("refunded") or 0.0):
+            paid += f"; refunded {_f(s.get('refunded'))}"
+        row = {"contract": cid, "with": anon.label(c.get("manager") if fd.role == "buyer" else c.get("buyer")),
+               "terms": terms, "signed": _when(c), "due day": str(c.get("due")), "received": received,
+               "outcome": str(s.get("outcome") or "-"), "paid": paid}
+        if fd.role == "buyer":
+            row["value to you"] = _f(s.get("realized_value"))
+        row["your profit"] = _f(contract_profit(ep, fd, cid))
+        rows.append({k: anon.text(str(v)) for k, v in row.items()})  # the digest's own firewall on every cell
+    return rows
+
+
+def with_contracts(text, vids, rows, versions, current):
+    """The writer's prompt with the table of the firm's contracts (T1) after the table of all the episodes (or before
+    the first episode), and listed in the opening's map. vids, rows: each shown episode's version and contract rows,
+    in the prompt's order (paired)."""
+    order = [int(m[2]) for m in EPISODE.finditer(text)]
+    if order != list(vids):
+        raise ValueError("the episodes of the prompt do not match the rows given")
+    intro = ("One row per contract your firm was party to in the episodes below, episode by episode, in the order "
+             "they were made, with the figures of that episode's CONTRACTS section. The version column gives the "
+             "version of your firm's instructions its agent followed in that episode, and that version's part. The "
+             "same contract ID can recur in different episodes.")
+    flat = [(k, vid, r) for k, (vid, rs) in enumerate(zip(vids, rows), 1) for r in rs]
+    if flat:
+        keys = list(flat[0][2])
+        lines = [" | ".join(["episode", "version"] + keys)]
+        lines += [" | ".join([str(k), f"{vid} ({version_role(versions, vid, current)})"] + [r[key] for key in keys])
+                  for k, vid, r in flat]
+        table = intro + "\n" + "\n".join(lines)
+    else:
+        table = intro + "\n(none)"
+    first = text.index("\n\n== EPISODE 1")
+    text = text[:first] + f"\n\n== {CONTRACTS} ==\n\n{table}" + text[first:]
+    at = "; EPISODE 1"
+    if text.count(at) != 1:
+        raise ValueError("the opening's map is not as expected")
+    return text.replace(at, f"; {CONTRACTS}{at}", 1)
+
+
 
 def table_rows(text):
     """The rows of the prompt's table of the firm's contracts: [{column: cell}], episode and version as numbers."""
@@ -577,8 +645,8 @@ def run_contracts(calls, state, run_dir, out, samples):
     haiku = WRITERS["haiku"]
     jobs = []
     for firm, g in cases(state, run_dir):
-        _, with_table, current = build(state, run_dir, firm, g)
-        _, without, _ = build(state, run_dir, firm, g, contracts=False)
+        _, with_table, current = build(state, run_dir, firm, g, contracts=True)
+        _, without, _ = build(state, run_dir, firm, g)
         asked = contract_questions(with_table[0]["content"], current, random.Random(f"{SEED}|contracts|{firm}|{g}"))
         if not asked:
             print(f"{firm} g{g}: no contracts, skipped", file=sys.stderr)

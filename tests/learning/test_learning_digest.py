@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from learning.digest import DigestConfig, _even, build_digest, contract_rows
+from learning.digest import DigestConfig, _even, build_digest
 from learning.firm import contract_profit, firm_data
 from learning.logs import load_episode
 
@@ -232,19 +232,3 @@ def test_each_setup_fee_says_who_paid_it(episodes):
                 seen += 1
     assert seen
 
-
-def test_each_contract_row_agrees_with_its_entry_in_the_digest(episodes):
-    seen = 0
-    for _, folder, pid in cases(episodes):
-        ep = load_episode(folder)
-        fd = firm_data(ep, pid)
-        text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
-        rows = contract_rows(ep, pid)
-        assert [r["contract"] for r in rows] == list(fd.contracts)
-        for r in rows:
-            entry = text.split(f"- {r['contract']} with {r['with']}: {r['terms']}")[1].split("\n- contract-")[0]
-            assert f"signed {r['signed']}; due day {r['due day']}" in entry
-            assert f"outcome {r['outcome']}" in entry and f"your profit on it {r['your profit']}" in entry
-            assert ("value to you" in r) == (fd.role == "buyer")
-            seen += 1
-    assert seen
