@@ -167,3 +167,25 @@ changes (`results/main_r3/verdicts.md`); they await the user's approval:
 - copying and resubmission (C1, C2, V1);
 - one map of the prompt (M1);
 - one table of the firm's contracts (T1).
+
+## The other version: diff or full text (other, layout 2026-12-11e)
+
+From layout 2026-12-11e the writer sees two versions: the current instructions in full, and the other version of the
+latest test as its diff from them. This replay asks whether showing that other version in full, as written, would be
+better. Both prompts are the 10 cases' prompts under 2026-12-11e; they differ only in that section's body and in two
+sentences that name the diff (the opening's map and the last paragraph of HOW VERSIONS ARE TESTED, worded for the full
+text; `build(..., other="full")`, checked). The full form gives the version as written, its length and its writer's
+rationale, and says that comparing it with the current instructions shows what the latest test compared. Cases with no
+test or an empty other version are skipped (their two prompts are the same; none in r70).
+
+    uv run python -m experiments.writer_models.run other RUN_DIR OUT_DIR --cost-cap 20 --samples 3 [--build-only]
+    uv run python -m experiments.writer_models.run score_other RUN_DIR OUT_DIR --cost-cap 20
+
+Haiku 5.5 writes 3 samples per case and form (60 calls, the loop's retry included). Opus 5.5 (medium effort) then
+judges each sample pair blind (30 calls): the diff-form prompt and the other version in full, then the two revisions
+(labelled X and Y in a seeded random order) with their diffs and rationales; it names the better challenger for the
+firm's goal and says whether each rationale describes the actual change (yes, partly or no). Scores
+(`results/other_full/scores.json`): per reply, the copying measures of the layout replay (`writer_layout/analyze.py`:
+closer to the other version than to the current one, a clear copy of it, identical to the current one, lines
+rewritten) and whether the first reply was usable or over the limit; per form, the judge's wins and its rationale
+verdicts. All notional: Claude Code runs on the subscription.

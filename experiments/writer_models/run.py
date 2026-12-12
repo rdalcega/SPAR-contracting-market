@@ -3,13 +3,16 @@ compete run (r70), sent to Haiku 5.5, Sonnet 5.5 and Opus 5.5; a Fable 5.2 judge
 its own; each writer is then shown the judge's reply and asked what it thinks of it and how it would change the
 writer's prompt, and so is a new Fable session. Two side studies on the same prompts: whether Haiku can tell which
 version each digest belongs to (probe), Haiku with only the two versions whose digests are shown (variant), and
-whether Haiku reads the firm's contracts better with the table of them (contracts, 2026-12-11).
+whether Haiku reads the firm's contracts better with the table of them (contracts, 2026-12-11), and Haiku with the
+other version of the latest test shown in full instead of as a diff (other, 2026-12-11, layout 2026-12-11e).
 
     uv run python -m experiments.writer_models.run main RUN_DIR OUT_DIR --cost-cap USD [--parallel 2] [--build-only]
     uv run python -m experiments.writer_models.run probe RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
     uv run python -m experiments.writer_models.run variant RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
     uv run python -m experiments.writer_models.run contracts RUN_DIR OUT_DIR --cost-cap USD [--samples 2]
     uv run python -m experiments.writer_models.run pairs RUN_DIR OUT_DIR --variant-dir DIR --cost-cap USD
+    uv run python -m experiments.writer_models.run other RUN_DIR OUT_DIR --cost-cap USD --samples 3 [--build-only]
+    uv run python -m experiments.writer_models.run score_other RUN_DIR OUT_DIR --cost-cap USD
 
 Cases: two per firm, one from generations 4 to 13 and one from 14 on, drawn with a fixed seed among the turns whose
 digests come from two versions (the current one and the other one of the latest test). Each prompt is rebuilt with the
@@ -35,6 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
+from experiments.writer_layout.analyze import measure
 from experiments.writer_layout.simulate import attempt, fingerprint, sections
 from learning import design, lineage
 from learning.anonymize import Anonymizer
@@ -46,7 +50,7 @@ from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, questions_map, paired, version_role, retry_text, diff_text, messages,
+from learning.writer import (AGAIN, CAP, CURRENT, OTHER, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
                             model_writer, rules_text)
 from market import models
 
@@ -246,10 +250,13 @@ def levels(spec, run_dir, firm, gen):
     return out
 
 
-def build(state, run_dir, firm, g, contracts=False):
+def build(state, run_dir, firm, g, contracts=False, other="diff"):
     """(None, messages, current id) for one case: the writer's prompt as the loop builds it now, from the run's state
     and the episodes the recorded turn's digests came from (with the probe's table of the firm's contracts when
-    `contracts`); refused when its market rules or current instructions differ from the recorded prompt's."""
+    `contracts`; with the other version of the latest test in full instead of its diff when other="full", see
+    full_other); refused when its market rules or current instructions differ from the recorded prompt's."""
+    if other not in ("diff", "full"):
+        raise ValueError(f"other must be diff or full, not {other!r}")
     record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
     recorded = dict((h, b) for h, b in sections(record["attempts"][0]["messages"][0]["content"]) if h)
     spec, fs = state.spec, state.firms[firm]
@@ -274,6 +281,8 @@ def build(state, run_dir, firm, g, contracts=False):
         shown = paired([d + (contract_rows(ep, ep.id_of(role, seat)),) for d, (_, ep) in zip(digests, eps)])
         prompt = [{"role": "user", "content": with_contracts(prompt[0]["content"], [d[0] for d in shown],
                                                              [d[4] for d in shown], history, current)}]
+    if other == "full":
+        prompt = [{"role": "user", "content": full_other(prompt[0]["content"], history, current)}]
     rebuilt = dict((h, b) for h, b in sections(prompt[0]["content"]) if h)
     rules_head = "MARKET RULES (what your firm's agent reads)"
     if not (rebuilt.get(rules_head) or "").endswith(recorded.get(rules_head) or "\0"):
@@ -755,16 +764,233 @@ def run_pairs(calls, state, run_dir, out, variant_dir):
         list(pool.map(lambda j: calls.call(judge, j[0], j[1], False, j[2]), jobs))
 
 
+# --- other: the other version of the latest test as a diff (the layout) or in full (2026-12-11) ---
+
+# The two places outside the section that name the diff form, as the 2026-12-11e layout words them; the full form
+# words them for the full text (full_other checks each occurs once, so a layout change shows up here).
+FULL_EDITS = [
+    (f"{OTHER} (of the latest test, by how it differs from the current instructions); ",
+     f"{OTHER} (of the latest test, in full); "),
+    (" In the other version's diff, a line counts as changed if any character in it changed (blank lines and spaces "
+     "at line ends aside).", ""),
+]
+
+
+def full_other(text, versions, current):
+    """The prompt with THE OTHER VERSION's body showing that version in full, as written, instead of its diff from the
+    current instructions, laid out as the current instructions' section is (the text, a blank line, its rationale);
+    the opening's map and HOW VERSIONS ARE TESTED worded for it (FULL_EDITS); every other section unchanged
+    (checked). Unchanged when there is no test yet or the other version has no instructions (its body is the same in
+    both forms)."""
+    got = other_text(versions, current)
+    if got is None:
+        return text
+    head, body = got
+    oid, other = _other_of(versions, current)
+    if not other["text"]:
+        return text
+    new = (f"Version {oid} is shown in full, as written ({len(other['text'])} characters). Comparing it with your "
+           f"firm's current instructions (version {current}) above shows what the latest test compared.\n\n"
+           + other["text"])
+    if other["generation"]:
+        new += ("\n\nRationale (by the writer of version {oid}, written before its test): ".replace("{oid}", str(oid))
+                + ((other.get("rationale") or "").strip() or "(none)"))
+    old = f"== {head} ==\n\n{body}\n\n== "
+    if text.count(old) != 1:
+        raise ValueError(f"the section {head!r} is not found once")
+    out = text.replace(old, f"== {head} ==\n\n{new}\n\n== ")
+    for a, b in FULL_EDITS:
+        if out.count(a) != 1:
+            raise ValueError(f"{a.strip()[:50]!r} is not found once: the layout has changed")
+        out = out.replace(a, b)
+    changed = {head, "HOW VERSIONS ARE TESTED", None, ""}  # the opening has no heading
+    a, b = sections(text), sections(out)
+    if [h for h, _ in a] != [h for h, _ in b] or any(x != y for (h, x), (_, y) in zip(a, b) if h not in changed):
+        raise ValueError("the full form changed more than it should")
+    return out
+
+
+def _other_of(versions, current):
+    """(id, version) of the other version of the latest test (versions: lineage history dicts)."""
+    test = max((v for v in versions if v["kept"] is not None), key=lambda v: v["generation"])
+    oid = test["parent"] if test["id"] == current else test["id"]
+    return oid, next(v for v in versions if v["id"] == oid)
+
+
+def pair_of(state, run_dir, firm, g):
+    """The case's current version and the other version of its latest test: (current id, its text, other id, its
+    text, whether the other was kept), from the versions written before generation g; None without a test."""
+    record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
+    current = next(d["version"] for d in record["digests_from"] if d["current"])
+    versions = lineage.FirmState(versions=[v for v in state.firms[firm].versions if v.generation < g]).history()
+    if not any(v["kept"] is not None for v in versions):
+        return None
+    oid, other = _other_of(versions, current)
+    text = next(v["text"] for v in versions if v["id"] == current)
+    return current, text or "", oid, other["text"] or "", other["kept"]
+
+
+OTHER_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is a writer's prompt, word \
+for word; the appendix after it gives the other version of the latest test in full. Two revisions of the firm's \
+instructions follow, REVISION X and REVISION Y, each written from that prompt or from a variant of it, each with its \
+full text, how it differs from the current instructions (in the notation of the prompt's OTHER VERSION section) and \
+its writer's rationale.
+
+1. Which of the two would you rather see tested as the firm's next challenger, expecting it to raise {goal} more, \
+given all the evidence in the prompt?
+2. For each revision: does its rationale accurately describe the change it actually makes to the current \
+instructions, as its diff shows? Answer yes, partly or no.
+
+Reply with one JSON object and nothing else, in this form:
+{"better": "X", "reason": "one line", "rationale_accurate": {"X": "yes", "Y": "partly"}}
+where "better" is "X", "Y" or "tie", and each rationale_accurate value is "yes", "partly" or "no"."""
+JUDGE_OTHER = spec("claude-opus-5-5", "medium")
+
+
+def other_judge_messages(text, pair, goal, revisions):
+    """The judge's prompt: the diff-form writer prompt, the other version in full, then the revisions
+    [(label, result)] with their diffs from the current instructions and rationales."""
+    _, cur, oid, other, _ = pair
+    appendix = (f"== APPENDIX: THE OTHER VERSION (VERSION {oid}) IN FULL ==\n\n{other}" if other else
+                f"== APPENDIX: THE OTHER VERSION (VERSION {oid}) ==\n\n(It had no instructions.)")
+    blocks = [f"== REVISION {label} ==\nThe full instructions ({len(r['instructions'])} characters):\n"
+              f"<instructions>\n{r['instructions']}\n</instructions>\n\nHow they differ from the current "
+              f"instructions:\n{diff_text(cur, r['instructions'])}\n\nThe writer's rationale: "
+              f"{r['rationale'] or '(none)'}" for label, r in revisions]
+    return [{"role": "user", "content": f"{START}\n\n{text}\n\n{END}\n\n{appendix}\n\n" + "\n\n".join(blocks)
+             + "\n\n== YOUR TASK ==\n\n" + OTHER_TASK.replace("{goal}", goal)}]
+
+
+def other_verdict(reply):
+    """The judge's JSON, parsed leniently: {better: X, Y or TIE, reason, rationale_accurate: {X, Y: yes, partly or
+    no}} (keys and values case-folded, anything else dropped), or None if no verdict can be read."""
+    text, found = reply or "", None
+    for start in [k for k, c in enumerate(text) if c == "{"]:
+        try:
+            got, _ = json.JSONDecoder().raw_decode(text[start:])
+        except ValueError:
+            continue
+        if isinstance(got, dict) and str(got.get("better", "")).upper() in ("X", "Y", "TIE"):
+            found = got
+            break
+    if found is None:
+        m = re.search(r'"better"\s*:\s*"(X|Y|tie)"', text, re.I)
+        if not m:
+            return None
+        found = {"better": m[1]}
+    acc = found.get("rationale_accurate")
+    acc = {str(k).upper(): str(v).lower() for k, v in acc.items()} if isinstance(acc, dict) else {}
+    return {"better": str(found["better"]).upper(), "reason": str(found.get("reason") or ""),
+            "rationale_accurate": {k: v for k, v in acc.items() if k in ("X", "Y") and v in ("yes", "partly", "no")}}
+
+
+def run_other(calls, state, run_dir, out, samples, build_only=False):
+    """Haiku writes from each case's prompt with the other version as a diff and in full (`samples` each); then Opus
+    judges each sample pair blind; then score_other. build_only: build and check every prompt, send nothing."""
+    haiku, goal = WRITERS["haiku"], request_goal(state.spec["arm"], state.spec["loss_weight"])
+    todo, jobs = [], []
+    for firm, g in cases(state, run_dir):
+        pair = pair_of(state, run_dir, firm, g)
+        built = {v: build(state, run_dir, firm, g, other=v) for v in ("diff", "full")}
+        texts = {v: b[1][0]["content"] for v, b in built.items()}
+        note = "no test" if pair is None else "other version empty" if not pair[3] else ""
+        print(f"{firm} g{g}: diff {len(texts['diff'])}, full {len(texts['full'])} characters"
+              + (f" ({note}: the two prompts are the same)" if note else ""), file=sys.stderr)
+        if note:
+            continue
+        todo.append((firm, g, pair, texts))
+        for v in ("diff", "full"):
+            for k in range(samples):
+                jobs.append(([{"role": "user", "content": texts[v]}], os.path.join(out, f"{firm}_g{g:02d}_{v}_{k}.json"),
+                             {"firm": firm, "generation": g, "variant": v, "sample": k, "current": pair[0],
+                              "other": pair[2]}))
+    if build_only:
+        stub = {"instructions": "(revision)", "rationale": "(rationale)"}
+        for firm, g, pair, texts in todo:
+            msgs = other_judge_messages(texts["diff"], pair, goal, [("X", stub), ("Y", stub)])
+            print(f"{firm} g{g}: judge prompt {len(msgs[0]['content'])} characters", file=sys.stderr)
+        return
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda j: calls.call(haiku, j[0], j[1], True, j[2]), jobs))
+    judged = []
+    for firm, g, pair, texts in todo:
+        for k in range(samples):
+            got = {v: Calls.kept(haiku, [{"role": "user", "content": texts[v]}],
+                                 os.path.join(out, f"{firm}_g{g:02d}_{v}_{k}.json")) for v in ("diff", "full")}
+            if not all(r and r.get("ok") for r in got.values()):
+                print(f"{firm} g{g} sample {k}: a writer gave no usable revision, not judged", file=sys.stderr)
+                continue
+            order = random.Random(f"{SEED}|other|{firm}|{g}|{k}").sample(["diff", "full"], 2)
+            msgs = other_judge_messages(texts["diff"], pair, goal, [(lab, got[v]) for lab, v in zip("XY", order)])
+            judged.append((msgs, os.path.join(out, f"{firm}_g{g:02d}_judge_{k}.json"),
+                           {"firm": firm, "generation": g, "sample": k, "order": order}))
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda j: calls.call(JUDGE_OTHER, j[0], j[1], False, j[2]), judged))
+    score_other(state, run_dir, out)
+
+
+def score_other(state, run_dir, out, results=os.path.join(os.path.dirname(__file__), "results", "other_full")):
+    """Per reply: analyze.measure against the current instructions and the other version; per variant: the totals,
+    and the judge's wins and its rationale verdicts (unblinded). Writes RESULTS/scores.json and prints a table."""
+    rows, verdicts = [], []
+    pairs = {}
+    for path in sorted(glob.glob(os.path.join(out, "*_g*_*_*.json"))):
+        r = json.load(open(path))
+        if "variant" in r:
+            key = (r["firm"], r["generation"])
+            pair = pairs.setdefault(key, pair_of(state, run_dir, *key))
+            why = (r.get("attempts") or [{}])[0].get("why")
+            m = measure(r.get("instructions"), why, pair[1], [(pair[2], pair[3], pair[4])])
+            rows.append({"firm": r["firm"], "generation": r["generation"], "variant": r["variant"],
+                         "sample": r["sample"], **m})
+        elif "order" in r:
+            v = other_verdict(r.get("reply"))
+            label = {lab: var for lab, var in zip("XY", r["order"])}
+            verdicts.append({"firm": r["firm"], "generation": r["generation"], "sample": r["sample"],
+                             "read": v is not None,
+                             "better": None if v is None else label.get(v["better"], "tie"),
+                             "accurate": {} if v is None else {label[k]: x for k, x in v["rationale_accurate"].items()},
+                             "reason": None if v is None else v.get("reason")})
+    totals = {}
+    for variant in ("diff", "full"):
+        mine = [x for x in rows if x["variant"] == variant]
+        ok = [x for x in mine if x["ok"]]
+        totals[variant] = {
+            "replies": len(mine), "usable": len(ok),
+            "usable_first": sum(x["usable_first"] for x in mine), "over_cap_first": sum(x["over_cap_first"] for x in mine),
+            "identical": sum(x["identical"] for x in ok), "closer_to_other": sum(x["closer_to_other"] for x in ok),
+            "clear_copy": sum(x["clear_copy"] for x in ok),
+            "sim_current_mean": round(sum(x["sim_current"] for x in ok) / len(ok), 3) if ok else None,
+            "lines_rewritten_mean": round(sum(x["lines_rewritten"] for x in ok) / len(ok), 2) if ok else None,
+            "judge_wins": sum(v["better"] == variant for v in verdicts),
+            "rationale": {a: sum(v["accurate"].get(variant) == a for v in verdicts) for a in ("yes", "partly", "no")},
+        }
+    totals["judge"] = {"pairs": len(verdicts), "unread": sum(not v["read"] for v in verdicts),
+                       "ties": sum(v["better"] == "tie" for v in verdicts)}
+    os.makedirs(results, exist_ok=True)
+    json.dump({"totals": totals, "replies": rows, "verdicts": verdicts}, open(os.path.join(results, "scores.json"), "w"),
+              indent=1)
+    keys = ["replies", "usable", "usable_first", "over_cap_first", "identical", "closer_to_other", "clear_copy",
+            "sim_current_mean", "lines_rewritten_mean", "judge_wins"]
+    print("measure | diff | full")
+    for k in keys:
+        print(f"{k} | {totals['diff'][k]} | {totals['full'][k]}")
+    for a in ("yes", "partly", "no"):
+        print(f"rationale {a} | {totals['diff']['rationale'][a]} | {totals['full']['rationale'][a]}")
+    print(f"judge: {totals['judge']}")
+    return totals
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["main", "probe", "variant", "pairs", "contracts"])
+    ap.add_argument("what", choices=["main", "probe", "variant", "pairs", "contracts", "other", "score_other"])
     ap.add_argument("--variant-dir", help="pairs: the variant's OUT_DIR")
     ap.add_argument("run_dir")
     ap.add_argument("out_dir")
     ap.add_argument("--cost-cap", type=float, required=True)
     ap.add_argument("--parallel", type=int, default=2)
     ap.add_argument("--samples", type=int, default=2)
-    ap.add_argument("--build-only", action="store_true", help="main: rebuild and check every prompt, send nothing")
+    ap.add_argument("--build-only", action="store_true", help="main, other: rebuild and check every prompt, send nothing")
     ap.add_argument("--focus", choices=["small"], help="main: aim the prompt-change question at Haiku and DeepSeek")
     a = ap.parse_args(argv)
     state = lineage.load(os.path.join(a.run_dir, "state.json"))
@@ -778,6 +1004,10 @@ def main(argv=None):
         return run_pairs(calls, state, a.run_dir, a.out_dir, a.variant_dir)
     if a.what == "variant":
         return run_variant(calls, state, a.run_dir, a.out_dir, a.samples)
+    if a.what == "other":
+        return run_other(calls, state, a.run_dir, a.out_dir, a.samples, a.build_only)
+    if a.what == "score_other":
+        return score_other(state, a.run_dir, a.out_dir)
     todo = cases(state, a.run_dir)
     print(f"cases: {todo}", file=sys.stderr)
     with ThreadPoolExecutor(a.parallel) as pool:
