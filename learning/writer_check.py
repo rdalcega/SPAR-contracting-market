@@ -37,7 +37,7 @@ from .firm import contract_profit, firm_data
 from .lineage import change
 from .logs import load_episode
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
-from .writer import AGAIN, CAP, DELIVERABLE, MAP_END, WRITER_PROMPT, messages, model_writer, resolve_writer, revise, rules_text
+from .writer import AGAIN, CAP, DELIVERABLE, WRITER_PROMPT, questions_map, messages, model_writer, resolve_writer, revise, rules_text
 
 
 PROMPTS_PER_FIRM = 2
@@ -103,9 +103,7 @@ def question_messages(base, asked):
         raise ValueError("the writer's opening no longer points to the request: update question_messages")
     head = head.replace(DELIVERABLE.format(cap=CAP), "")  # it is asked questions, not for instructions
     head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
-    if head.count(MAP_END) != 1:
-        raise ValueError("the writer's opening no longer lists the sections as before: update the questions' map")
-    head = head.replace(MAP_END, "; and QUESTIONS")
+    head = questions_map(head)
     lines = ["== QUESTIONS ==", "Answer from the episodes above. Give each answer as a number only, between "
              "<answerN> and </answerN> tags (for example <answer1>3</answer1>)."]
     lines += [f"{n}. {q}" for n, q in enumerate(asked, 1)]

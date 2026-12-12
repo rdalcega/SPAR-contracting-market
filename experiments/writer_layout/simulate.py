@@ -54,8 +54,12 @@ def cases(state, run_dir):
 
 
 def build(state, run_dir, firm, g):
-    """(old messages, new messages, current id) for one case, or raise if the rebuilt prompt does not match."""
-    record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
+    """(old messages, new messages, current id) for one case, or raise if the rebuilt prompt does not match. The
+    replay compared the 2026-12-10 layout with r70's; from 2026-12-11e the headings and sections differ, so it runs
+    only with the code of commit 97d28c4 (analyze.py still reads the replies it kept)."""
+    raise SystemExit("the writer layout replay compared the 2026-12-10 layout with r70's; run it with the code of "
+                     "commit 97d28c4")
+    record =yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
     old = record["attempts"][0]["messages"][:1]
     secs = sections(old[0]["content"])
     get = lambda name: next(body for head, body in secs if head == name)
@@ -68,7 +72,7 @@ def build(state, run_dir, firm, g):
     current = max(v["id"] for v in history if (v["text"] or "(none yet)") == text)
     spec = state.spec
     new = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
-                   max_prompts=spec["max_prompts"], role=firm.split("_")[0])
+                   role=firm.split("_")[0])
     news = dict((h, b) for h, b in sections(new[0]["content"]) if h)
     for head, body in secs:
         if head is None or head in ("VERSIONS OF YOUR FIRM'S INSTRUCTIONS", "REQUEST"):

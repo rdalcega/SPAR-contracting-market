@@ -46,8 +46,8 @@ from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, MAP_END, paired, version_role, DIFF_KEY, retry_text, diff_text, lineage_text, messages, model_writer,
-                            rules_text, versions_text)
+from learning.writer import (AGAIN, CAP, CURRENT, questions_map, paired, version_role, retry_text, diff_text, messages,
+                            model_writer, rules_text)
 from market import models
 
 SEED = 20261210
@@ -66,7 +66,7 @@ WRITERS = {"haiku": spec("claude-haiku-5-5", "medium"), "sonnet": spec("claude-s
 FABLE = spec("claude-fable-5-2", "high")
 START, END = "<<<<< WRITER PROMPT START >>>>>", "<<<<< WRITER PROMPT END >>>>>"
 EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION (\d+)"
-                     r"(?: \((YOUR FIRM'S CURRENT INSTRUCTIONS)\)| \([A-Z ,]+\))? ==")
+                     r"(?: \((YOUR FIRM'S CURRENT INSTRUCTIONS)(?:: [A-Z ,]+)?\)| \([A-Z' ,:]+\))? ==")
 
 JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
 writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
@@ -268,16 +268,21 @@ def build(state, run_dir, firm, g, contracts=False):
     history = lineage.FirmState(versions=versions).history(
         lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
     prompt = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
-                      max_prompts=spec["max_prompts"], role=role, seeds=spec["seeds_per_generation"],
+                      role=role, seeds=spec["seeds_per_generation"],
                       margin=spec["margin"], margin_in_se=spec["margin_in_se"], generation=g)
     if contracts:  # the probe's table (T1, 2026-12-11c), dropped from the writer's prompt after it
         shown = paired([d + (contract_rows(ep, ep.id_of(role, seat)),) for d, (_, ep) in zip(digests, eps)])
         prompt = [{"role": "user", "content": with_contracts(prompt[0]["content"], [d[0] for d in shown],
                                                              [d[4] for d in shown], history, current)}]
     rebuilt = dict((h, b) for h, b in sections(prompt[0]["content"]) if h)
-    for head in ("MARKET RULES (what your firm's agent reads)", CURRENT):
-        if not (rebuilt.get(head) or "").endswith(recorded.get(head) or "\0"):
-            raise ValueError(f"{firm} g{g}: the rebuilt prompt's section {head!r} differs from the recorded one")
+    rules_head = "MARKET RULES (what your firm's agent reads)"
+    if not (rebuilt.get(rules_head) or "").endswith(recorded.get(rules_head) or "\0"):
+        raise ValueError(f"{firm} g{g}: the rebuilt prompt's section {rules_head!r} differs from the recorded one")
+    def instructions(heads):  # from 2026-12-11e the heading names the version and the rationale follows the text
+        return next((b for h, b in heads.items() if h == CURRENT or h.startswith(CURRENT + ": ")), None)
+
+    if not (instructions(rebuilt) or "").startswith(instructions(recorded) or "\0"):
+        raise ValueError(f"{firm} g{g}: the rebuilt prompt's current instructions differ from the recorded ones")
     return None, prompt, current
 
 
@@ -439,9 +444,7 @@ def probe_messages(text, asked):
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request")
     head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
-    if head.count(MAP_END) != 1:
-        raise ValueError("the writer's opening no longer lists the sections as before: update the questions' map")
-    head = head.replace(MAP_END, "; and QUESTIONS")
+    head = questions_map(head)
     lines = ["== QUESTIONS ==", PROBE_HEAD] + [f"{n}. {q}" for n, (_, q, _) in enumerate(asked, 1)]
     return [{"role": "user", "content": head + "\n".join(lines)}]
 
@@ -463,7 +466,7 @@ def labelled(text, state, firm, g, current):
         index.append(f"- Episodes {', '.join(ks)}: {name[vid]} ({part[vid]}).")
     for k, vid, is_cur, body in eps:
         head = re.search(rf"== EPISODE {k}(?: \(SEED \d+(?:; same seed as episode \d+)?\))?: VERSION {vid}"
-                         rf"(?: \([A-Z' ,]+\))? ==", text)[0]
+                         rf"(?: \([A-Z' ,:]+\))? ==", text)[0]
         old = f"{head}\n\n{body}"
         new = (f"== EPISODE {k} OF {n}: {name[vid].upper()} ({part[vid].upper()}) ==\n\n{body}\n\n"
                f"== END OF EPISODE {k} ({name[vid].upper()}) ==")
@@ -684,19 +687,10 @@ def score_contracts(out):
 # --- variant: only the two versions whose digests are shown ---
 
 def two_versions(text, state, firm, g, current):
-    vids = {v for _, v, _, _ in episodes(text)}
-    history = lineage.FirmState(versions=[v for v in state.firms[firm].versions if v.generation < g]).history()
-    mp = state.spec["max_prompts"]
-    full = versions_text(history, current, mp, keep=vids, arm=state.spec["arm"])
-    if text.count(full) != 1:
-        raise ValueError(f"{firm} g{g}: the versions section is not found once")
-    shown = [v for v in history if v["id"] in vids | {current}]
-    left = [str(v["id"]) for v in history if v["id"] not in vids | {current}]
-    body = versions_text(shown, current, mp, keep=vids, arm=state.spec["arm"])
-    body = body.replace(lineage_text(shown, current), lineage_text(history, current), 1)  # the whole lineage
-    note = (f"(Only the versions your firm's agent followed in the episodes below are shown. Versions "
-            f"{', '.join(left)} are left out; their tests are still listed below.)")
-    return text.replace(full, body.replace(DIFF_KEY, DIFF_KEY + "\n" + note, 1))
+    """The variant study (layouts up to 2026-12-11d): from 2026-12-11e the writer sees only the two versions of the
+    latest test, so there is nothing left to cut."""
+    raise SystemExit("the variant compared layouts up to 2026-12-11d; from 2026-12-11e the prompt shows only the two "
+                     "versions of the latest test: run it with the code of commit 97d28c4")
 
 
 def run_variant(calls, state, run_dir, out, samples):

@@ -19,8 +19,6 @@ A run's spec (YAML) holds:
                        a firm that had no challenger): all from the current version's plays. At most
                        seeds_per_generation (a version of a test played one play a seed), so that every arm reads
                        the same number, and the same opening
-  max_prompts          versions of its instructions a firm's writer sees at most (default 8; the oldest are left
-                       out first, never the current one, and every test is still listed)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
                        or the path of that YAML (configs/learning/market_deepseek.yaml)
   writer               "mock" (free, for dry runs) or a model spec as in the market's config
@@ -58,13 +56,13 @@ from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import (CAP, MAX_PROMPTS, WRITER_PROMPT, diff_text, mock_writer, model_writer, resolve_writer, revise,
+from .writer import (CAP, WRITER_PROMPT, diff_text, mock_writer, model_writer, resolve_writer, revise,
                      rules_text)
 
 # writer_prompt: the writer prompt's layout (writer.WRITER_PROMPT), kept in every run's spec so that a run started
 # under an earlier layout is refused on resume (check_resume). Not a switch: no other value runs.
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
-            "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
+            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
             "writer_prompt": WRITER_PROMPT}
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
@@ -112,7 +110,8 @@ def check_resume(started, spec):
     if changed:
         before = ("; this run was started before the writer's prompt showed every version, the tests and digests of "
                   "both versions (2026-12-07), and it does not resume under it: resume it with the code it started "
-                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started else \
+                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started and "writer_prompt" not in \
+                 started else \
                  ("; this run was started before the writer's prompt showed other versions as diffs and repeated the "
                   "current instructions before the request (2026-12-10), and it does not resume under it: resume it "
                   "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else \
@@ -132,10 +131,13 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
+    if "max_prompts" in spec:
+        raise ValueError("max_prompts is gone: the writer sees only the current version and the other version of the "
+                         "latest test (2026-12-11e). Remove it from the spec")
     if spec["writer_prompt"] != WRITER_PROMPT:
         raise ValueError(f"writer_prompt must be {WRITER_PROMPT!r}, the layout this code writes, not "
                          f"{spec['writer_prompt']!r}")
-    for key in ("seeds_per_generation", "digests", "max_prompts"):
+    for key in ("seeds_per_generation", "digests"):
         if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
     if spec["arm"] not in ARMS:
@@ -316,7 +318,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
         current = fs.version(fs.current).text
         history = fs.history(lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
         result = revise(writer_factory(firm, g, tracker), rules, history, fs.current, digests, cap=CAP,
-                        arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
+                        arm=spec["arm"], loss_weight=spec["loss_weight"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
                         seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"],
                         generation=g, skipped={gen: why for gen, why in fs.skipped})
