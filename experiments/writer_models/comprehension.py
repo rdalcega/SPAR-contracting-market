@@ -22,12 +22,16 @@ import statistics
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import yaml
+
 from experiments.writer_models.run import SEED, WRITERS, Calls, build, spec
 from learning import lineage
 from learning.writer import CAP, _lines
 
 CASES = [("buyer_0", 18), ("buyer_1", 11), ("manager_1", 19), ("manager_0", 9)]  # kept, not kept, kept, not kept
-MODELS = {"opus": spec("claude-opus-5-5", "high"), "haiku": WRITERS["haiku"]}
+_DEEPSEEK = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "..", "..", "configs", "learning",
+                                              "writer_deepseek.yaml"), encoding="utf-8"))  # the loop's writer
+MODELS = {"opus": spec("claude-opus-5-5", "high"), "haiku": WRITERS["haiku"], "deepseek": _DEEPSEEK}
 TOP = re.compile(r"^== (MARKET RULES|YOUR FIRM'S CURRENT INSTRUCTIONS|THE OTHER VERSION|HOW VERSIONS ARE TESTED|"
                  r"THE LATEST TEST|NOTES ON READING|ALL THE EPISODES BELOW|EPISODE \d+|LENGTH OF EACH LINE|REQUEST)"
                  r"[^\n]*==$", re.M)

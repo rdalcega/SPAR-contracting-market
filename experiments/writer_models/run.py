@@ -50,7 +50,7 @@ from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, OTHER, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
+from learning.writer import (AGAIN, CAP, CURRENT, LENGTHS, OTHER, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
                             model_writer, rules_text)
 from market import models
 
@@ -324,6 +324,13 @@ def episodes(text):
     return out
 
 
+def again_text(text):
+    """The text to edit as the prompt repeats it: the AGAIN section, without the line-lengths section that follows it
+    since layout 2026-12-11e."""
+    body = text.split(f"== {AGAIN} ==\n\n", 1)[1]
+    return re.split(rf"\n\n== (?:REQUEST|{re.escape(LENGTHS)}) ==", body, maxsplit=1)[0]
+
+
 def revisions_text(writes, labels, current_text):
     blocks = []
     for w, label in sorted(labels.items(), key=lambda kv: kv[1]):
@@ -361,7 +368,7 @@ def run_case(calls, state, run_dir, out, firm, g, build_only, focus=None):
     os.makedirs(folder, exist_ok=True)
     _, prompt, current = build(state, run_dir, firm, g)
     text = prompt[0]["content"]
-    current_text = text.split(f"== {AGAIN} ==\n\n", 1)[1].split("\n\n== REQUEST ==", 1)[0]
+    current_text = again_text(text)
     labels = dict(zip(WRITERS, random.Random(f"{SEED}|{key}").sample("XYZ", 3)))
     meta = {"firm": firm, "generation": g, "current": current}
     other = next(v for _, v, _, _ in episodes(text) if v != current)
@@ -747,7 +754,7 @@ def run_pairs(calls, state, run_dir, out, variant_dir):
         if a.get("prompt_sha") != fingerprint([{"role": "user", "content": text}], WRITERS["haiku"]):
             raise SystemExit(f"{path}: written from another prompt than this code builds (an earlier layout): judge "
                              f"it with the code it was written with")
-        cur = text.split(f"== {AGAIN} ==\n\n", 1)[1].split("\n\n== REQUEST ==", 1)[0]
+        cur = again_text(text)
         name = os.path.basename(path).replace("_all_", "_")
         order = random.Random(f"{SEED}|pair|{name}").sample(["all", "two"], 2)
         blocks = []

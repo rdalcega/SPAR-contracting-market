@@ -1,0 +1,28 @@
+# Does the learning loop work at all, in the best conditions we can give it? (asked 2026-12-11): the compete run, with
+# the strongest writer, Claude Fable 5.2 at high effort, writing for Haiku 5.5 seats (medium effort) with Claude
+# Sonnet 5.5 summarizing (market_haiku_sonnet_summarizer.yaml), all through Claude Code on the subscription.
+# Up to 8 generations; the rules are r70's and the main runs' (margin 0, 8 seeds, 8 digests). Run index 71 gives
+# training seeds 720,000 and up, apart from r70's (710,000 to 712,2xx) and the Fable-profile tests (730,000 and up).
+# Writer max_tokens 64000, as the loop's own default: Fable's reasoning counts against it, and an empty reply means it
+# ran out. Two episodes at a time (8 GB machine). The cap is notional, at list prices: nothing is billed per token.
+name: fable_writer_r71
+arm: compete
+run: 71
+generations: 8
+seeds_per_generation: 8
+digests: 8
+margin: 0.0
+margin_in_se: false
+market: configs/learning/market_haiku_sonnet_summarizer.yaml
+writer:
+  provider: claude_code
+  model: claude-fable-5-2
+  price_in_per_m: 8.0
+  price_out_per_m: 40.0
+  temperature: null
+  max_tokens: 64000
+  extra_body: {reasoning: {effort: high}}
+writer_context_tokens: 1000000  # Claude Fable 5.2's window
+parallel: 2  # two runs (compete and welfare) play at once: four episodes in all
+cost_cap_usd: 1000
+out: /Users/rodrigo/Documents/code/SPAR-contracting-market/runs/learning
