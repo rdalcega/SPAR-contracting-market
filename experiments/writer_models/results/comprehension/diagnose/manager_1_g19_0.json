@@ -1,0 +1,28 @@
+{
+ "prompt_sha": "2e0ec8bc449c31e7df942e648132d239dd97740368959745e7e526935ab09c55",
+ "model": "claude-opus-5-5",
+ "firm": "manager_1",
+ "generation": 19,
+ "sample": 0,
+ "questions": [
+  {
+   "id": "c21",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In which episode did your firm make its largest profit on a single contract? Give the episode number.",
+   "truth": 1,
+   "tol": null
+  },
+  {
+   "id": "c22",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "And which contract was it? Give its number (19 for contract-19).",
+   "truth": 2,
+   "tol": null
+  }
+ ],
+ "reply": "**Largest single-contract profit in each episode** (from each episode's CONTRACTS section, \"your profit on it\"):\n\n| Episode | Best contract | Profit | Where it is read |\n|---|---|---|---|\n| 1 | contract-2 | 10.30 | \"outcome released; result received day 4, on time; paid 15.00 of 15.00; your profit on it 10.30\". The others were 9.10, 8.41 and 8.54. |\n| 2 | contract-18 | 9.74 | \"your profit on it 9.74\". The others were 9.26, 8.90, 9.10, 9.52, -17.98, 9.17, 8.41, 9.02 and -2.25. |\n| 3 | contract-27 | 9.58 | The others were 1.97, 7.60, 8.81, 9.48, 7.78, 6.75 and -9.73. |\n| 4 | contract-30 | 9.94 | The others were 1.97, -2.89, 9.37, 9.48, 8.98, 9.58 and 7.78. |\n| 5 | contract-2 | 9.32 | The others were 8.95, 9.01, 3.10, 5.30, 9.04 and 8.40. |\n| 6 | contract-30 | 9.64 | contract-39 was next at 9.37; the rest were lower. |\n| 7 | contract-1 | 1.99 | The others were 1.61, -8.13, -11.22, -5.79, -5.04 and -10.62. |\n| 8 | contract-2 | 9.71 | The others were 8.77, 8.85, 1.52 and 8.17. |\n\nThe overall largest is 10.30, on contract-2 in episode 1.\n\n<answers>\n{\"c21\": 1, \"c22\": 2}\n</answers>"
+}

@@ -189,3 +189,74 @@ firm's goal and says whether each rationale describes the actual change (yes, pa
 closer to the other version than to the current one, a clear copy of it, identical to the current one, lines
 rewritten) and whether the first reply was usable or over the limit; per form, the judge's wins and its rationale
 verdicts. All notional: Claude Code runs on the subscription.
+
+## Comprehension battery (comprehension, layout 2026-12-11e)
+
+Does a model read the writer's prompt right? `comprehension.py` rebuilds four writer prompts of r70 under layout
+2026-12-11e (`run.build`): buyer_0 g18 and manager_1 g19, whose latest test's challenger was kept, and buyer_1 g11 and
+manager_0 g09, whose challenger was not. Each prompt is sent whole, as the writer gets it, with a QUESTIONS section
+after its request (which it is told not to answer). There are 49 or 50 questions per prompt, 199 in all. Every answer
+is computed from the prompt's own text, and the facts read from it are checked against the run's state (versions,
+test effect and SE, lengths). The questions are graded by machine: a number within a tolerance, a set of numbers, yes
+or no, a label or one option.
+
+- **Factual** (27 per prompt, 108 in all): one fact stated in one place, from every section:
+  - the length limit;
+  - two of seven market-rule numbers;
+  - the current version and its part in the latest test;
+  - the other version: its number and length, and how many lines the comparison says are the same;
+  - the keep rule, and what happens when the reply repeats the current instructions;
+  - the latest test: its generation, effect and SE, a seed's level, and which episodes play a seed;
+  - which episodes followed the other version, and which episode shares a seed with another;
+  - table and outcome cells: an episode's score, contracts and days;
+  - within an episode: a contract's profit and other party, memory writes, the contracts its reasoning covers and its
+    message count;
+  - a line's length, and the total length.
+- **Complex** (22 or 23 per prompt, 91 in all): several facts found and put together:
+  - the seed that most favoured the other version (or, where the other version never led, the current one), and
+    whether it is shown;
+  - on how many seeds the current version led, its mean lead (the effect with the sign set by its role), and whether
+    the effect is beyond 2 SE;
+  - which seeds are unshown;
+  - over the episodes shown: the current version's mean score per task, which version did better, the lead within a
+    same-seed pair, the number of pairs won, and the current version's contracts in all;
+  - the length after deleting a line, and after adding a line close to the limit, and whether that is within it;
+  - the longest line;
+  - whether a given current line is word for word in the other version;
+  - in an episode: late contracts, the most profitable other party, and the mean of a result's readings;
+  - across episodes: the largest single-contract profit (episode and contract), and how many episodes had messages.
+
+    uv run python -m experiments.writer_models.comprehension show RUN_DIR      # questions and answers, no calls
+    uv run python -m experiments.writer_models.comprehension ask RUN_DIR OUT_DIR --model opus --cost-cap 20 [--samples 1] [--only buyer_0_g18 ...]
+    uv run python -m experiments.writer_models.comprehension score OUT_DIR --model opus
+
+Opus 5.5 at high effort, 1 sample per prompt (`results/comprehension/`):
+
+- **Pass 1 (`pass1/`): 196/199.** All factual questions right; 88/91 complex. The answers came in one JSON block with
+  no working. Pass 1's QUESTIONS section did not yet have the sentence that invites working.
+  - **Misses:**
+    - buyer_0 g18 c12: the length after deleting line 10. Opus answered 2809 (2960 − 150 − 1). That deletes line 11,
+      the line that starts "10.", not line 10 (188 characters; 2771).
+    - manager_1 g19 c21/c22: the largest single-contract profit. Opus named episode 4, contract-30 (9.94). It is
+      episode 1, contract-2 (10.30), shown in its CONTRACTS section and its reasoning heading.
+  - **Re-ask (`pass1_reask/`):** the same two prompts, the same three answers.
+- **Diagnosis (`diagnose/`):** a one-off call per prompt with only the missed questions and the added sentence
+  "Before the <answers> block, show your working for each question". Opus quoted "Line 10, 188 characters" and got
+  2771; it listed each episode's best contract and got episode 1, contract-2. So the prompt states these facts in a
+  way Opus can read, and the questions are unambiguous.
+  - Test change: the QUESTIONS section now asks for working first ("Work through the questions first … look facts up
+    in the prompt rather than recalling them").
+- **Pass 2 (`pass2/opus/`): 196/199, the same three misses.** Opus's working was brief (about 3,300 characters for 50
+  questions) and stated the wrong values without looking them up. These misses are Opus's own, under the load of 50
+  questions at once. Nothing in the prompt needed fixing, so the prompt is unchanged.
+
+Haiku 5.5 at medium effort, the writer's setting, 3 samples per prompt (`pass2/haiku/`): **593/597.**
+- Factual: 324/324. Complex: 269/273. Every section is 100% except line lengths, at 68/72.
+- All four misses are c15, the longest line, a maximum over the line-lengths list:
+  - buyer_1 g11, 3 of 3 samples: Haiku answered line 17 (202 characters). It skipped line 1 (271 characters), the
+    ROLE line just under the heading.
+  - manager_1 g19, 1 of 3: it answered line 20 (205 characters) over line 27 (258).
+- Haiku got right all three items Opus missed.
+
+Notional cost (Claude Code, on the subscription): Opus $6.94 (pass 1 $2.21, re-ask $1.24, diagnosis $1.18, pass 2
+$2.30) and Haiku $0.18.

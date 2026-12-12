@@ -1,0 +1,93 @@
+{
+ "all": "593/597",
+ "samples": {
+  "buyer_0_g18": 3,
+  "buyer_1_g11": 3,
+  "manager_0_g09": 3,
+  "manager_1_g19": 3
+ },
+ "by_type": {
+  "complex": "269/273",
+  "factual": "324/324"
+ },
+ "by_section": {
+  "current": "24/24",
+  "episodes": "141/141",
+  "latest": "132/132",
+  "lengths": "68/72",
+  "notes": "24/24",
+  "opening": "12/12",
+  "other": "60/60",
+  "rules": "24/24",
+  "table": "84/84",
+  "tested": "24/24"
+ },
+ "by_prompt": {
+  "buyer_0_g18_0.json": "50/50",
+  "buyer_0_g18_1.json": "50/50",
+  "buyer_0_g18_2.json": "50/50",
+  "buyer_1_g11_0.json": "49/50",
+  "buyer_1_g11_1.json": "49/50",
+  "buyer_1_g11_2.json": "49/50",
+  "manager_0_g09_0.json": "49/49",
+  "manager_0_g09_1.json": "49/49",
+  "manager_0_g09_2.json": "49/49",
+  "manager_1_g19_0.json": "49/50",
+  "manager_1_g19_1.json": "50/50",
+  "manager_1_g19_2.json": "50/50"
+ },
+ "misses": [
+  {
+   "file": "buyer_1_g11_0.json",
+   "firm": "buyer_1",
+   "generation": 11,
+   "sample": 0,
+   "id": "c15",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 17,
+   "truth": 1,
+   "q": "Which line of the text to edit is the longest? Give its line number."
+  },
+  {
+   "file": "buyer_1_g11_1.json",
+   "firm": "buyer_1",
+   "generation": 11,
+   "sample": 1,
+   "id": "c15",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 17,
+   "truth": 1,
+   "q": "Which line of the text to edit is the longest? Give its line number."
+  },
+  {
+   "file": "buyer_1_g11_2.json",
+   "firm": "buyer_1",
+   "generation": 11,
+   "sample": 2,
+   "id": "c15",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 17,
+   "truth": 1,
+   "q": "Which line of the text to edit is the longest? Give its line number."
+  },
+  {
+   "file": "manager_1_g19_0.json",
+   "firm": "manager_1",
+   "generation": 19,
+   "sample": 0,
+   "id": "c15",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 20,
+   "truth": 27,
+   "q": "Which line of the text to edit is the longest? Give its line number."
+  }
+ ]
+}
