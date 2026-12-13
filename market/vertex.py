@@ -9,8 +9,9 @@ it runs out (SPEC_QUESTIONS Q119):
   example https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/endpoints/openapi; it sets no
   `api_key_env`;
 - the token comes from `gcloud config config-helper`, which returns the login's access token and its expiry; it is
-  fetched again when less than MARGIN is left, and once more, with gcloud made to refresh it, when a request is
-  refused with HTTP 401;
+  fetched again when less than MARGIN is left (at most once a minute while gcloud keeps handing back the same token,
+  as a VM's metadata server does in the last minutes of one), and once more, with gcloud made to refresh it, when a
+  request is refused with HTTP 401;
 - Vertex reports no dollar cost, so a reply costs its tokens at the spec's prices (4.9); output tokens that `usage`
   counts in total_tokens but not in completion_tokens (Gemini's thinking, which Google bills as output) are added to
   the output tokens.
@@ -85,7 +86,7 @@ class _VertexBackend(_Backend):
 
     def __init__(self, spec, llm, tracker, cli, sleep, clock):
         super().__init__(spec, llm, tracker, spec.get("base_url"), None, sleep, clock)
-        self.cli, self.lock, self.expiry = cli, threading.Lock(), None
+        self.cli, self.lock, self.expiry, self.ask_after = cli, threading.Lock(), None, 0.0
         try:
             self._sign()
         except _Failed as e:
@@ -104,8 +105,12 @@ class _VertexBackend(_Backend):
         (unless another call has already replaced it)."""
         with self.lock:
             force = refused is self.headers
-            if force or self.expiry is None or self.expiry - self.clock() < MARGIN:
-                access, self.expiry = token(self.cli, force)
+            now = self.clock()
+            if force or self.expiry is None or (self.expiry - now < MARGIN and now >= self.ask_after):
+                access, expiry = token(self.cli, force)
+                if self.expiry is not None and expiry <= self.expiry:  # the same token again: ask in a minute
+                    self.ask_after = now + 60
+                self.expiry = expiry
                 self.headers = {**self.headers, "Authorization": f"Bearer {access}"}
             return self.headers
 

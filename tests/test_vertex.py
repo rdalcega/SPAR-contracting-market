@@ -115,6 +115,21 @@ def test_the_token_is_fetched_again_before_it_runs_out(server, tmp_path):
     assert auth(server) == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"] and len(gcloud.runs) == 2
 
 
+def test_gcloud_handing_back_the_same_token_is_asked_again_at_most_once_a_minute(server, tmp_path):
+    # a VM's metadata server keeps one token until its last minutes, so gcloud may return it with less than MARGIN left
+    gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + vertex.MARGIN - 100}])
+    server.script = [ok()]
+    b, clock = make(server, gcloud)
+    b.call([{"role": "user", "content": "a"}])  # setup and this call: fetched, then the same token again
+    runs = len(gcloud.runs)
+    clock.now += 30
+    b.call([{"role": "user", "content": "b"}])
+    assert len(gcloud.runs) == runs
+    clock.now += 31
+    b.call([{"role": "user", "content": "c"}])
+    assert len(gcloud.runs) == runs + 1
+
+
 def test_a_401_makes_gcloud_refresh_its_cached_token_once(server, tmp_path):
     gcloud = Gcloud(tmp_path, [{"token": "tok-1", "expiry": NOW + 3600, "sticky": True},
                                {"token": "tok-2", "expiry": NOW + 3600}])

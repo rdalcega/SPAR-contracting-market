@@ -119,7 +119,7 @@ def test_a_run_that_stops_does_not_stop_the_others(tmp_path):
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / "spend.json").write_text(json.dumps({"dollars": 5.0}))
     out = launch([spec(tmp_path, "bad"), spec(tmp_path, "good")], max_episodes=4)
-    assert out["good"] == "done" and out["bad"].startswith("stopped: RuntimeError: cost cap")
+    assert out["good"] == "done" and out["bad"].startswith("stopped: CostCapReached: cost cap")
 
 
 # --- failed episodes -------------------------------------------------------------------------------------------

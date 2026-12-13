@@ -1433,3 +1433,46 @@ GPT review of the design. Q30 is of the same family.
   OpenRouter (pilots 4 to 8). It is nonetheless the summarizer for now, as in
   `configs/learning/market_deepseek.yaml`, on the assumption that Sonnet called this way summarizes as well as
   through OpenRouter. The spec's default spec (`config.md` 3.4.1, OpenRouter) stays the code's default.
+
+### Q121. The Linux sandbox lets a program see that a path exists (stat), which the macOS one does not
+- Where: `turns.md`, 6.1 ("It must reach nothing but the computation itself"), and its closing example ("On Linux a
+  container or namespace sandbox with a seccomp filter can give the same isolation")
+- Quote: "no access to the market, the run's files, logs, configuration, the repository or the home directory. It may
+  read what the interpreter itself needs [...]"
+- Case: the experiment VM is Linux (`cloud/`), and `market/sandbox.py` isolates programs there with Landlock and a
+  seccomp filter, applied by the interpreter itself. Landlock refuses opening, listing, writing, creating and removing
+  anything outside the standard library, its shared libraries, the random devices and `/dev/null`, with the same
+  `PermissionError` as macOS, and the filter refuses mode, owner, time and extended-attribute changes. Landlock does
+  not cover `stat`, `access` or `readlink`, and the filter cannot refuse them by path (Python's imports need them).
+  So on Linux `os.path.exists('/srv/spar/repo/runs/learning/main_compete_r0/state.json')` is `True` and `os.stat`
+  gives its size and times, where on macOS `exists` is `False` and `os.stat` raises `PermissionError`. No file's
+  content can be read. A few standard-library calls that check for a file and then open it differ in turn:
+  `mimetypes.guess_type('a.json')` raises `PermissionError` on Linux (it finds `/etc/mime.types` and cannot read it)
+  where macOS answers `('application/json', None)`; `zoneinfo.ZoneInfo('Europe/Paris')` raises `PermissionError`
+  where macOS raises `ZoneInfoNotFoundError`. Watching folders (inotify) and reading extended attributes, which would
+  show more than metadata, are refused by the filter.
+- Reading taken: accepted for now as host information of the kind 6.1 lets vary ("what a program can learn about the
+  host [...] need not be reproduced"): an agent never sees the host's paths, and the metadata carries nothing about
+  the episode it plays. The full fix is a mount namespace in which only the allowed files exist (bubblewrap or an
+  unprivileged user namespace), which makes those paths `FileNotFoundError` instead of `PermissionError`, unlike
+  macOS; it needs a host that allows unprivileged user namespaces.
+- Decided (2026-12-09, by the user): accepted. The Linux sandbox is the same market as it is, without a mount
+  namespace; it is run on Linux (the sandbox tests on the VM) before any paid run.
+
+### Q122. On Linux, a program stopped by its CPU limit is reported with slightly less CPU time than the limit
+
+- Section: `turns.md` 6.3, the `cpu_limit` row ("it ended by the signal SIGXCPU after its CPU time (as the operating
+  system reports it when the program ends) reached `compute.cpu_s` seconds"), and the `killed` row ("or by a SIGXCPU
+  before its CPU time reached `compute.cpu_s` (one it sent itself)")
+- Case: the sandbox tests' first run on Linux (the experiment VM, Ubuntu 24.04, kernel 7.0, HZ 1000).
+  `while True: pass` with `cpu_s` 2 ended by SIGXCPU, but the CPU time `wait4` reported was 1.9993 to 1.9994 s, so the
+  literal rule made it `killed`, "(stopped: the program was killed)", instead of `cpu_limit`. A child busy-looping
+  under RLIMIT_CPU of 1, 2 and 5 s was reported 0.6 to 1.3 ms short every time: the kernel checks the limit against
+  its tick-sampled CPU clock and reports the precisely measured time, which can be lower. On a loaded host the gap
+  grows: with 48 single-threaded programs at once on the VM's 16 cores, up to 5.8 ms; with 32 programs of 4 busy
+  threads each, up to 10.5 ms. macOS does not show this.
+- Reading taken: on Linux, a SIGXCPU with the reported CPU time within 0.1 s of `compute.cpu_s` is `cpu_limit`
+  (`market/sandbox.py`, `_CPU_SLACK_S`), ten times the largest gap measured. The limit is what stopped it, and the
+  rule's purpose, telling a limit from a SIGXCPU the program sent itself, holds: a self-sent one within 0.1 s of the
+  limit is the only case read differently. macOS keeps the exact comparison.
+- Decided (2026-12-10, by the user): accepted.
