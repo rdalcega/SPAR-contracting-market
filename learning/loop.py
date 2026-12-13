@@ -65,7 +65,9 @@ DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sh
             "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
             "writer_prompt": WRITER_PROMPT}
-WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
+# timeout_s: a reply may now run to 128000 tokens (writer_deepseek.yaml; the experiments' judges), about 13 minutes at
+# DeepSeek's 160 tokens/s, and a call over the limit is killed with nothing kept (2026-12-13)
+WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 3600, "max_retries": 5,
               "network_patience_s": 900}
 
 

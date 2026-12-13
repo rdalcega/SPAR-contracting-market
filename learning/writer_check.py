@@ -150,7 +150,7 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
 
 
 def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
-    llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5, "network_patience_s": 900,
+    llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 3600, "max_retries": 5, "network_patience_s": 900,
            **(llm or {})}
     _same_check(out, json.loads(json.dumps({"arm": arm, "writer": writer_spec, "llm": llm, "digests": DIGESTS,
                                             "baseline": os.path.abspath(baseline_dir),

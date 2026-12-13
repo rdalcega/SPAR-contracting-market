@@ -60,8 +60,10 @@ PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0), "c
 
 
 def spec(model, effort):
+    """128000, the models' output limit: 32000 cut a Fable judge off mid-reply (2026-12-13). Results kept under the
+    old 32000 answer another spec, so a rerun of those experiments needs a new OUT_DIR."""
     return {"provider": "claude_code", "model": model, "price_in_per_m": PRICES[model][0],
-            "price_out_per_m": PRICES[model][1], "temperature": None, "max_tokens": 32000,
+            "price_out_per_m": PRICES[model][1], "temperature": None, "max_tokens": 128000,
             "extra_body": {"reasoning": {"effort": effort}}}
 
 
