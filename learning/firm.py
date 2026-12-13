@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 # The fields copied from each record type, per role. A record type that is absent here is never shown.
 VISIBLE = {
     "contract": ("contract", "task", "post", "bid", "buyer", "manager", "form", "price", "threshold", "due",
-                 "deadline", "attempt", "setup_fee", "day", "round"),
+                 "deadline", "attempt", "setup_fee", "day", "round", "n"),
     "delivery": ("contract", "label", "number", "message", "stated_quality", "days_late", "day", "round"),
     "decision": ("contract", "label", "decision", "message", "day", "round"),
     "keep": ("contract", "label", "day", "round"),
@@ -288,13 +288,14 @@ def _test_cost(ep, side):
     return float(tests.get(f"{side}_cost", 1.0))
 
 
-def contract_profit(ep, fd, cid):
-    """The firm's profit on one contract, from its own side.
+def contract_parts(ep, fd, cid):
+    """The firm's money on one contract, from its own side, in parts: [(name, signed amount)], in the order the digest
+    shows them; their sum is contract_profit.
 
     Buyer: realised value - credits paid toward and beyond the price (plain) or released to the manager (escrow)
            - the setup fee - arbiter's fees paid on it - its own test readings on it.
-    Manager: credits received on it (paid toward and beyond the price, or released) - its runs' costs on it - its own
-           test readings on it - dispute deposits it lost on it.
+    Manager: credits received on it (paid toward and beyond the price, or released) - its employee's runs and its own
+           runs on it - its own test readings on it - dispute deposits it lost on it.
     """
     def on(kind):
         return [r for r in fd.events.get(kind, []) if r.get("contract") == cid]
@@ -307,9 +308,17 @@ def contract_profit(ep, fd, cid):
     tests = len(on("reading")) * _test_cost(ep, fd.role)
     if fd.role == "buyer":
         arbiter = total(on("fee_paid"), "fee") + total(on("ruling"), "fee_charged")
-        return total([s], "realized_value") - paid - total([s], "setup_fee") - arbiter - tests
+        return [("value", total([s], "realized_value")), ("paid", -paid), ("setup fee", -total([s], "setup_fee")),
+                ("arbiter's fees", -arbiter), ("tests", -tests)]
+    runs = {w: total([r for r in on("run") if r.get("worker") == w], "cost") for w in ("employee", "manager")}
     lost = total([r for r in on("ruling") if r.get("deposit_fate") == "lost"], "deposit")
-    return paid - total(on("run"), "cost") - tests - lost
+    return [("received", paid), ("employee runs", -runs["employee"]), ("your own runs", -runs["manager"]),
+            ("tests", -tests), ("dispute deposits lost", -lost)]
+
+
+def contract_profit(ep, fd, cid):
+    """The firm's profit on one contract, from its own side: the sum of its parts (contract_parts)."""
+    return sum(v for _, v in contract_parts(ep, fd, cid))
 
 
 def money_by_kind(fd):

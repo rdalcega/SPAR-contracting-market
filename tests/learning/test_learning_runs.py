@@ -178,7 +178,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
     with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
         check_resume(before_latest, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-11e'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13a'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
     with pytest.raises(ValueError, match="max_prompts is gone"):
         check_spec(spec(tmp_path, max_prompts=8))
@@ -599,7 +599,7 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
 def test_a_retry_that_would_outgrow_the_writers_context_is_not_sent_and_the_firm_keeps_its_version():
     calls = []
     complete = lambda m: calls.append(m) or "x" * 9_000  # an unusable reply of about 3,000 tokens
-    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=6_000,
+    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=7_000,
                reply_tokens=1_000, role="buyer")  # the first prompt fits; with that reply added, the retry does not
     assert len(calls) == 1 and not r.ok and "would not fit the writer's context" in r.attempts[-1]["why"]
 
@@ -744,16 +744,19 @@ def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versi
     fs = firm_after_two_tests()
     plan, text = writer_prompt(tmp_path, "sham", fs)
     assert [(vid, len(folders)) for vid, folders in plan] == [(1, 8)] and set(plan[0][1]) == set(fs.pool)
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==") == 8 and ": VERSION 2 (" not in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 8 and ": VERSION 2 (" not in text
     assert not any(folder in text for folder in fs.rival_pool)
     tests = text.split("== THE LATEST TEST ==")[1].split("== NOTES ON READING")[0]
     assert "version 1 (challenger) against version 0" not in tests  # only the latest test
     assert "version 2 (challenger) against version 1 (incumbent): challenger not kept." in tests
-    outside_digests = text.split("== EPISODE 1")[0] + text.split("== REQUEST ==")[1]
-    # no number from any test, no keep rule and no word of a coin ("seed" and "random" are about the plays and the
-    # digests' draw, said the same in every arm)
+    figures = "== FIGURES DERIVED FROM THE RULES ==" + text.split("== FIGURES DERIVED FROM THE RULES ==")[1].split(
+        "\n\n== ")[0]
+    assert figures in writer_prompt(tmp_path, "compete", fs)[1]  # from the rules alone: the same in every arm
+    outside_digests = text.split("== EPISODE 1")[0].replace(figures, "") + text.split("== REQUEST ==")[1]
+    # no number from any test, no keep rule, no interval and no word of a coin ("seed" and "random" are about the plays
+    # and the digests' draw, said the same in every arm)
     for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "on each seed", "coin", "measure",
-                 "probab", "above 0"):
+                 "probab", "above 0", "interval", "1.96"):
         assert word not in outside_digests.lower(), word
 
 
@@ -766,9 +769,10 @@ def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versio
     assert set(plan[0][1]) <= set(fs.pool) and set(plan[1][1]) <= set(fs.rival_pool)
     assert "- generation 1:" not in text and "+0.310" not in text  # only the latest test
     assert (f"- generation 2: version 2 (challenger) against version 1 (incumbent): challenger not kept; measured "
-            f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds).") in text
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==") == 4
-    assert text.count(": VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST, NOT KEPT) ==") == 4
+            f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds; approximate 95% interval -0.517 to "
+            f"+0.267, the effect +/- 1.96 x standard error, a normal approximation).") in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 4
+    assert text.count(": VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==") == 4
     assert text.index(": VERSION 2 (") > text.rindex(": VERSION 1 (")  # the current version's digests first
     odd, _ = writer_prompt(tmp_path, arm, fs, digests=5)
     assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
@@ -791,10 +795,10 @@ def test_the_writer_sees_other_versions_as_diffs_and_the_current_one_last_before
     assert diff_text("x" * 70 + "\nB", "x" * 70 + "\nC").startswith('@ after "' + "x" * 60 + '...":')
     fs = firm_after_two_tests()
     _, text = writer_prompt(tmp_path, "compete", fs)
-    other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST, NOT KEPT ==")[1]
+    other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
     assert (f'Version 2 is {len(fs.version(2).text)} characters long.\n@ after "Test each result.":\n+ Bid low.\n'
-            '(1 other') in other and other.rstrip().endswith("written before its test): Bids lost.")
+            '(1 other') in other and other.rstrip().endswith("that writer's account, not an observation): Bids lost.")
     assert "a line starting \"- \" is in the current instructions only" in other
     again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
     assert again == fs.version(1).text and text.rindex("== EPISODE 8:") < text.index(f"== {AGAIN} ==")
@@ -812,10 +816,10 @@ def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tm
                                            kept=i == 3))
     fs.current, fs.pool = 3, [f"g11/s{s}_p0/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
-    head = "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 3, THE INCUMBENT OF THE LATEST TEST, KEPT =="
+    head = "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 3, THE INCUMBENT OF THE LATEST TEST =="
     current = text.split(head)[1].split("== THE OTHER VERSION")[0]
     assert fs.version(3).text in current and fs.version(3).rationale in current
-    other = text.split("== THE OTHER VERSION: VERSION 11, THE CHALLENGER OF THE LATEST TEST, NOT KEPT ==")[1]
+    other = text.split("== THE OTHER VERSION: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==")[1]
     assert "+ Rule 11: " in other.split("== HOW VERSIONS")[0] and "Why 11: " in other.split("== HOW VERSIONS")[0]
     before = text.split("== NOTES ON READING")[0]
     for v in fs.versions[1:]:
@@ -824,9 +828,9 @@ def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tm
     fs.versions[11].kept, fs.current, fs.rival = True, 11, 3  # version 11 then beat the old version 3
     fs.rival_pool = [f"g11/s{s}_p1/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
-    assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 11, THE CHALLENGER OF THE LATEST TEST, KEPT ==" in text
-    assert text.count(": VERSION 3 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST, REPLACED) ==") == 4
-    assert "+ Rule 3: " in text.split("== THE OTHER VERSION: VERSION 3, THE INCUMBENT OF THE LATEST TEST, REPLACED ==")[1]
+    assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==" in text
+    assert text.count(": VERSION 3 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST) ==") == 4
+    assert "+ Rule 3: " in text.split("== THE OTHER VERSION: VERSION 3, THE INCUMBENT OF THE LATEST TEST ==")[1]
 
 
 @pytest.mark.parametrize("arm", ["compete", "sham", "welfare", "compete_no_messages"])
@@ -841,7 +845,7 @@ def test_without_a_challenger_every_arms_writer_reads_8_digests_of_the_current_v
     fs.rival, fs.rival_pool, fs.pool = None, [], fs.pool + fs.rival_pool
     plan, text = writer_prompt(tmp_path, arm, fs)
     assert [vid for vid, _ in plan] == [1] and len({folder.rsplit("/", 1)[1] for folder in plan[0][1]}) == 8
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==") == 8
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 8
 
 
 def test_every_arm_reads_as_many_digests_as_seeds_at_most_so_the_opening_stays_the_same(tmp_path):
@@ -850,7 +854,7 @@ def test_every_arm_reads_as_many_digests_as_seeds_at_most_so_the_opening_stays_t
     plans, openings = {}, set()
     for arm in ("compete", "sham", "welfare", "compete_no_messages"):
         plans[arm], text = writer_prompt(tmp_path, arm, two_seeds, seeds_per_generation=2)  # digests: 8
-        openings.add(text.split("\n\n== MARKET RULES")[0])
+        openings.add(text.split("\n\n== HOW YOUR FIRM IS JUDGED")[0])
     assert [len(folders) for _, folders in plans["compete"]] == [1, 1] and len(plans["sham"][0][1]) == 2
     assert len(openings) == 1 and "digests of 2 recent markets" in openings.pop()
 

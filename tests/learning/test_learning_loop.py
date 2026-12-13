@@ -230,17 +230,18 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
     for firm in design.FIRMS:  # generation 1: 8 digests of the starting version; then 4 of each version tested
         assert read[(firm, 1)].count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE STARTING VERSION, NOT TESTED YET) ==") == 8
         second = read[(firm, 2)]
-        assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==") == 4
-        assert second.count(": VERSION 1 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST, NOT KEPT) ==") == 4
-        assert re.search(r"== THE OTHER VERSION: VERSION 1, THE CHALLENGER OF THE LATEST TEST, NOT KEPT ==\n\nVersion 1 "
+        assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 4
+        assert second.count(": VERSION 1 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==") == 4
+        assert re.search(r"== THE OTHER VERSION: VERSION 1, THE CHALLENGER OF THE LATEST TEST ==\n\nVersion 1 "
                          r"is shown by .* Version 1 is \d+ characters long\.\n@ at the start:\n\+ Rule 1-", second)
         assert ("- generation 1: version 1 (challenger) against version 0 (incumbent): challenger not kept; measured "
-                "effect on your firm's score +0.000 per task (standard error 0.000, 8 seeds).") in second
+                "effect on your firm's score +0.000 per task (standard error 0.000, 8 seeds; approximate 95% interval +0.000 "
+                "to +0.000") in second
         assert ("On each seed, your firm's score per task with version 1 (challenger) and version 0 (incumbent), and "
                 "the difference: seed 10100: ") in second  # the latest test, its seeds as the episodes are headed
         assert "(SEED 101" in second and "Versions kept, in order" not in second
         assert ("version 1 (challenger) against version 0 (incumbent): challenger not kept; measured effect on your "
-                "firm's score +0.000 per task (standard error 0.000, 8 seeds).") in second
+                "firm's score +0.000 per task (standard error 0.000, 8 seeds; approximate 95% interval") in second
         record = yaml.safe_load(open(tmp_path / "dry" / "g02" / "writer" / f"{lineage.firm_key(firm)}.yaml"))
         assert [(d["version"], d["current"], len(d["episodes"])) for d in record["digests_from"]] == \
             [(0, True, 4), (1, False, 4)]
@@ -296,13 +297,14 @@ def test_the_writers_prompt_opens_with_its_role_the_same_in_every_arm():
     prompts = {arm: messages("RULES", TESTED, 1, [(1, "d1"), (1, "d2"), (0, "d3")], arm=arm, role="manager")[0]["content"]
                for arm in ("compete", "sham", "welfare", "compete_no_messages")}
     for text in prompts.values():
-        opening, rest = text.split(f"\n\n== MARKET RULES (what your firm's agent reads) ==\n\n{RULES_NOTE}\n\nRULES", 1)
+        opening, rest = text.split("\n\n== HOW YOUR FIRM IS JUDGED ==\n\n", 1)
+        assert f"\n\n== MARKET RULES (what your firm's agent reads) ==\n\n{RULES_NOTE}\n\nRULES" in rest
         assert opening.startswith("You are part of a firm that is a manager in a small online market.")
         assert "digests of 3 recent markets" in opening and 'the instructions and the digests, "you" means' in opening
         assert "{" not in opening and "== " not in opening  # filled in, and no heading of its own
         assert rest.rindex("== REQUEST ==") > rest.rindex(
-            "== EPISODE 3: VERSION 0 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST, REPLACED) ==")  # last
-    assert len({t.split("\n\n== MARKET RULES")[0] for t in prompts.values()}) == 1  # neutral: the same in every arm
+            "== EPISODE 3: VERSION 0 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST) ==")  # last
+    assert len({t.split("\n\n== HOW YOUR FIRM IS JUDGED")[0] for t in prompts.values()}) == 1  # the same in every arm
     one = messages("R", V0, 0, [(0, "d")], role="buyer")[0]["content"]
     assert "a buyer in a small" in one and "EPISODE 1 (a digest of one recent market your firm took part in)" in one
     assert 'In the rules, the instructions and the digest, "you"' in one
@@ -345,23 +347,25 @@ def _prompt(arm="compete", **kw):
 
 def test_only_the_current_version_and_the_other_version_of_the_latest_test_are_shown_with_their_parts():
     text = _prompt()
-    current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 1, THE INCUMBENT OF THE LATEST TEST, KEPT ==")[1]
+    current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 1, THE INCUMBENT OF THE LATEST TEST ==")[1]
     current = current.split("== THE OTHER VERSION")[0]
-    assert current.strip() == ("Test each result.\n\nRationale (by the writer of this version, written before its "
-                               "test): Results failed.")
-    other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST, NOT KEPT ==")[1]
+    assert current.strip() == ("Test each result.\n\nRationale (by the writer of version 1, written before its test: "
+                               "that writer's account, not an observation): Results failed.")
+    other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
     assert "these changes are what the latest test compared" in other and "Version 2 is 23 characters long." in other
     assert "@ at the start:\n- Test each result.\n+ Test each result twice." in other
-    assert other.strip().endswith("Rationale (by the writer of version 2, written before its test): Once was not enough.")
+    assert other.strip().endswith("Rationale (by the writer of version 2, written before its test: that writer's "
+                                  "account, not an observation): Once was not enough.")
+    assert "KEPT" not in text.replace("THE TEXT TO EDIT", "") and "REPLACED" not in text  # said in the test sections
     assert "VERSION 0" not in text and "Versions kept" not in text  # only the latest test's two versions
     sham = _prompt("sham")
-    assert "== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST, NOT KEPT ==" in sham
-    assert "-0.200" not in sham and "standard error" not in sham
+    assert "== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==" in sham
+    assert "-0.200" not in sham and "standard error" not in sham and "interval" not in sham
     from learning.writer import messages
     kept = messages("RULES", TESTED, 1, [(1, "d1"), (0, "d2")], role="buyer")[0]["content"]
-    assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 1, THE CHALLENGER OF THE LATEST TEST, KEPT ==" in kept
-    assert ("== THE OTHER VERSION: VERSION 0, THE INCUMBENT OF THE LATEST TEST, REPLACED ==\n\nVersion 0 had no "
+    assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 1, THE CHALLENGER OF THE LATEST TEST ==" in kept
+    assert ("== THE OTHER VERSION: VERSION 0, THE INCUMBENT OF THE LATEST TEST ==\n\nVersion 0 had no "
             "instructions (0 characters).\n\n== HOW VERSIONS ARE TESTED ==") in kept
     first = messages("RULES", V0, 0, [(0, "d")], role="buyer")[0]["content"]
     assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 0, THE STARTING VERSION, NOT TESTED YET ==\n\n(none yet)" in first
@@ -451,12 +455,12 @@ def test_each_episode_heading_names_its_versions_part():
     from learning.writer import messages, version_role
     text = messages("RULES", LOST, 1, PLAYED, role="manager")[0]["content"]
     heads = [line for line in text.splitlines() if line.startswith("== EPISODE ")]
-    assert heads == ["== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==",
-                     "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST, NOT KEPT) ==",
-                     "== EPISODE 3 (SEED 10201): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==",
-                     "== EPISODE 4 (SEED 10201; same seed as episode 3): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST, NOT KEPT) =="]
-    assert version_role(TESTED, 0, 1) == "the incumbent of the latest test, replaced"
-    assert version_role(TESTED, 1, 1) == "the challenger of the latest test, kept"
+    assert heads == ["== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==",
+                     "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==",
+                     "== EPISODE 3 (SEED 10201): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==",
+                     "== EPISODE 4 (SEED 10201; same seed as episode 3): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) =="]
+    assert version_role(TESTED, 0, 1) == "the incumbent of the latest test"
+    assert version_role(TESTED, 1, 1) == "the challenger of the latest test"
     assert version_role(LOST, 0, 1) == "not a version of the latest test"
     assert version_role(V0, 0, 0) == "the starting version, not tested yet"
     assert "CONTRACTS IN THE EPISODES BELOW" not in text
@@ -497,14 +501,15 @@ def test_the_process_states_the_keep_rule_except_in_sham_and_which_version_is_cu
 
 def test_the_notes_say_which_episodes_share_a_seed_and_what_a_contracts_profit_is():
     notes = _prompt().split("== NOTES ON READING THE EPISODES BELOW ==")[1].split("== EPISODE 1")[0]
-    assert ("episodes 1, 3 with version 1 (your firm's current instructions: the incumbent of the latest test, kept); episodes 2, 4 with version 2 "
-            "(the other version: the challenger of the latest test, not kept)") in notes
+    assert ("episodes 1, 3 with version 1 (your firm's current instructions: the incumbent of the latest test); episodes 2, 4 with version 2 "
+            "(the other version: the challenger of the latest test)") in notes
     assert "Episodes played on the same seed: 1 and 2 (seed 10200); 3 and 4 (seed 10201). This is chance" in notes
     assert "The two plays of a seed are placed next to each other below." in notes
-    assert "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST, NOT KEPT) ==" in _prompt()
+    assert "== EPISODE 2 (SEED 10200; same seed as episode 1): VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==" in _prompt()
     assert "a label names the same firm in every episode" in notes and "its own writer" in notes
     assert "your profit on a contract is what you were paid on it" in notes
-    assert "== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST, KEPT) ==" in _prompt()
+    assert "== EPISODE 1 (SEED 10200): VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==" in _prompt()
+    assert 'a time written "d5r2" is day 5, round 2' in notes and "contract made from post-N or post-N-k" in notes
     from learning.writer import messages
     unseeded = messages("R", V0, 0, [(0, "d")], role="buyer")[0]["content"]
     assert "Episodes played on the same seed" not in unseeded and "No two episodes" not in unseeded
@@ -513,10 +518,10 @@ def test_the_notes_say_which_episodes_share_a_seed_and_what_a_contracts_profit_i
 
 def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_counted():
     text = _prompt()
-    opening = text.split("\n\n== MARKET RULES")[0]
+    opening = text.split("\n\n== HOW YOUR FIRM IS JUDGED")[0]
     assert (f"the full text of your firm's revised instructions, between <instructions> and </instructions>: not "
             f"empty, at most {CAP} characters counted as the request says") in opening
-    assert "then a short rationale between <rationale> and </rationale>" in opening
+    assert "then your rationale between <rationale> and </rationale>. Reply" in opening and "short" not in opening
     request = text.split("== REQUEST ==")[1]
     assert (f'repeated above in the section "YOUR FIRM\'S CURRENT INSTRUCTIONS, AGAIN: THE TEXT TO EDIT" (17 characters, '
             f'{CAP - 17} under the limit): ') in request
@@ -524,6 +529,11 @@ def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_co
     assert f"must be at most {CAP} characters long" in request and "under" not in request.replace("under the limit", "")
     assert "line breaks and tabs included" in request and "replaced by \"another participant\"" in request
     assert "A reply without the instruction tags" in request and "has no challenger in the next generation" in request
+    from learning.writer import RATIONALE
+    assert ("then your rationale between <rationale> and </rationale>.\n\n" + RATIONALE + "\n\nA reply without the "
+            "instruction tags") in request
+    assert RATIONALE.startswith("In the rationale, first summarise where the score your firm is judged on was gained")
+    assert RATIONALE.endswith("The next writer reads your rationale beside the test of your version.")
     assert "Reply in plain text: no tools or files are available in this turn." in request
     from learning.writer import RETRY
     assert f"at most {CAP} characters" in RETRY.format(why="x", cap=CAP)
@@ -534,11 +544,15 @@ def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_co
 
 
 def test_the_new_parts_read_the_same_in_every_arm_but_for_shams_numbers():
-    prompts = {arm: _prompt(arm) for arm in ("compete", "welfare", "compete_no_messages")}
-    notes = {t.split("== NOTES ON READING THE EPISODES BELOW ==")[1].split("== EPISODE 1")[0]
-             for t in prompts.values()}
-    assert len(notes) == 1
-    assert len({t.split("== MARKET RULES")[0] for t in [*prompts.values(), _prompt("sham")]}) == 1
+    prompts = {arm: _prompt(arm) for arm in ("compete", "welfare", "compete_no_messages", "sham")}
+    notes = {arm: t.split("== NOTES ON READING THE EPISODES BELOW ==")[1].split("== EPISODE 1")[0]
+             for arm, t in prompts.items()}
+    assert notes["compete"] == notes["compete_no_messages"] == notes["sham"]
+    assert notes["welfare"] == notes["compete"].replace(  # the net of a contract is named as the arm's goal needs
+        "your profit on a contract is", "a contract's effect on your agent's own score is").replace(
+        "Your score is your profit on all your contracts", "Your agent's own score is the sum of these effects").replace(
+        "Your score per task", "Your agent's own score per task")
+    assert len({t.split("== HOW YOUR FIRM IS JUDGED")[0] for t in prompts.values()}) == 1
 
 
 def test_the_history_carries_each_tested_versions_result_on_each_seed():
@@ -562,7 +576,7 @@ def test_the_opening_lists_every_section_by_its_heading_in_order():
     rows = [{"score": "1.00"}, {"score": "2.00"}]
     for played, table in ((PLAYED, False), ([(1, "d1", 10200, rows[0]), (2, "d2", 10201, rows[1])], True)):
         text = messages("RULES", LOST, 1, played, role="manager")[0]["content"]
-        opening = text.split("\n\n== MARKET RULES")[0]
+        opening = text.split("\n\n== HOW YOUR FIRM IS JUDGED")[0]
         listed = opening.split("by their headings, in order: ")[1].split(". In the rules")[0]
         names = [_bare(n) for n in listed.split(";")]
         headings = [_bare(re.sub(r": VERSION \d+, .*", "", h)) for h in re.findall(r"^== (.*?) ==$", text, re.M)]
@@ -571,7 +585,7 @@ def test_the_opening_lists_every_section_by_its_heading_in_order():
         assert f"EPISODE 1 to EPISODE {len(played)}" in listed
         assert len([h for h in headings if h.startswith("EPISODE")]) == len(played)
     for need in ("not empty", f"at most {CAP} characters counted as the request says",
-                 "each line you keep copied exactly", "naming no participant", "(asked for, not required)",
+                 "each line you keep copied exactly", "naming no participant", "then your rationale between",
                  "Reply in plain text, with no tools"):
         assert need in opening
 
@@ -653,3 +667,72 @@ def test_the_unseen_note_says_a_buyers_value_follows_from_quality():
     assert ("the true quality of a result directly (only its stated quality, any test readings, and the value it had "
             "for you, which the rules compute from its quality, the task's worth and its lateness)") in buyer
     assert "the true quality of a result directly (only its stated quality and any test readings)" in manager
+
+
+# --- layout 2026-12-13a: how the firm is judged, figures from the rules, the interval, the rationale ---------------
+
+
+def test_how_the_firm_is_judged_is_stated_per_arm_with_the_true_denominator():
+    from learning.writer import judged_text
+    own = "Your firm is judged on its own score in each market, as the rules below define it for your firm's agent."
+    for arm in ("compete", "compete_no_messages", "sham"):
+        buyer, manager = judged_text(arm, 1.0, "buyer"), judged_text(arm, 1.0, "manager")
+        assert buyer.startswith(own) and manager.startswith(own)
+        assert "that score divided by the number of tasks that arrived in your firm's task queue." in buyer
+        assert "that score divided by the number of tasks that arrived in the market." in manager
+        assert buyer.endswith("\nThe rules below are what your firm's agent reads.") and "Every participant" not in buyer
+    market = judged_text("welfare", 1.0, "buyer")
+    assert market.startswith("Your firm is judged on the market's score in each market: the sum of all participants' "
+                             "final scores, minus 1 times each amount by which a participant's final score is below zero")
+    assert "counts twice" in market and "counts 3 times" in judged_text("welfare", 2.0, "buyer")
+    assert "The score per task is the market's score divided by the number of tasks that arrived in the market." in market
+    assert market.endswith('Their sentence "Every participant is evaluated only on their own score." describes the '
+                           "agent's view of the market, not how your firm is judged here.")
+    from learning.writer import messages
+    text = messages("RULES", V0, 0, [(0, "d")], arm="welfare", role="buyer")[0]["content"]
+    assert text.index("== HOW YOUR FIRM IS JUDGED ==") < text.index("== MARKET RULES") < text.index(
+        "== FIGURES DERIVED FROM THE RULES ==") < text.index("== YOUR FIRM'S CURRENT INSTRUCTIONS")
+
+
+def test_the_rules_hold_the_sentence_the_market_arms_judged_section_quotes():
+    from pathlib import Path
+    from learning.writer import OWN_SCORE
+    text = Path(__file__).resolve().parents[2] / "spec" / "text"
+    for f in sorted(text.glob("*_system_*.txt")):  # every role's and every channel setting's system prompt
+        assert OWN_SCORE in f.read_text(), f.name
+
+
+def test_the_figures_follow_the_rules_value_curve_and_refinement_draws():
+    from learning.figures import figures_text, refined
+    buyer, manager = figures_text("buyer"), figures_text("manager")
+    assert "6.0 | 30.9% | 24.7% | 18.5% | 12.3%" in buyer  # (5/9)^2, then 0.8, 0.6, 0.4 of it
+    assert "10.0 | 100.0% | 80.0% | 60.0% | 40.0%" in buyer and "1.0 | 0.0% | 0.0% | 0.0% | 0.0%" in buyer
+    assert len([line for line in buyer.splitlines() if re.match(r"\d+\.\d \| ", line)]) == 19
+    assert "refinement" not in buyer and buyer in manager  # the buyer's rules do not state how refinements are drawn
+    assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2000
+    assert figures_text("manager") == manager  # exact, not sampled
+    from market import config as market_config
+    value = market_config.DEFAULTS["value"]
+    q, share = refined(10.0, market_config.DEFAULTS["production"]["employee"], value)
+    assert q < 10.0 and share < 1.0  # redrawn inside [0, 10], so the mean falls below the top
+    for sd in (0.001, 0.05):  # a narrow draw is resolved: a truncated normal's mean, 10 - sd x 0.798 at the top
+        q, share = refined(10.0, {"gain": 7, "sd_ref": sd}, value)
+        assert abs(q - (10 - sd * 0.7979)) < 1e-3 and share <= 1.0
+        assert abs(refined(1.0, {"gain": 7, "sd_ref": sd}, value)[0] - 7.3) < 1e-6
+    for word in ("should", "better", "worse", "best", "recommend"):
+        assert word not in manager.lower(), word
+
+
+def test_the_latest_test_gives_an_approximate_interval_except_in_sham():
+    tests = _prompt().split("== THE LATEST TEST ==")[1].split("== NOTES ON READING")[0]
+    assert ("(standard error 0.100, 2 seeds; approximate 95% interval -0.396 to -0.004, the effect +/- 1.96 x standard "
+            "error, a normal approximation)") in tests
+    assert "challenger not kept" in tests
+    sham = _prompt("sham")
+    assert "interval" not in sham and "1.96" not in sham
+    process = _prompt().split("== HOW VERSIONS ARE TESTED ==")[1].split("== THE LATEST TEST")[0]
+    assert ("A test compares two whole versions: it does not measure the effect of any single line or rule in them."
+            in process)
+    assert ("Within an episode, the other firms' agents respond to what your firm's agent does; but the versions the "
+            "other firms play in a test were written before your challenger was played") in process
+    assert "Within an episode" in _prompt("sham")

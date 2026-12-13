@@ -51,17 +51,24 @@ START = {
                "Use your own runs when employees are busy.\nKeep your memory notes short and up to date.",
 }
 
+# Each answered by the digests alone (layout 2026-12-13a: the score and the market's days are only in the table)
 QUESTIONS = [
     ("contracts", "How many contracts did your firm make in episode {k}?"),
-    ("score", "What was your firm's score in episode {k}?"),
+    ("best", "What was your firm's profit on its most profitable contract in episode {k}?"),
     ("worst", "What was your firm's profit on its least profitable contract in episode {k}?"),
-    ("days", "For how many days did the market run in episode {k}?"),
+    ("late", "How many of your firm's contracts had their result received after the due day in episode {k}?"),
 ]
-MARKET_QUESTION = ("market", "What was the market's score in episode {k}?")  # replaces "days" in the welfare arm
+MARKET_QUESTION = ("market", "What was the market's score in episode {k}?")  # replaces "late" in the welfare arm
+MARKET_WORDING = {  # the market arms' digests name a contract's net as its effect on the agent's own score
+    "best": "What was the largest effect of one of your firm's contracts on your agent's own score in episode {k}?",
+    "worst": "What was the lowest effect of one of your firm's contracts on your agent's own score in episode {k}?",
+}
 
 
 def questions(arm):
-    return [MARKET_QUESTION if kind == "days" and arm in MARKET_ARMS else (kind, q) for kind, q in QUESTIONS]
+    if arm not in MARKET_ARMS:
+        return list(QUESTIONS)
+    return [MARKET_QUESTION if kind == "late" else (kind, MARKET_WORDING.get(kind, q)) for kind, q in QUESTIONS]
 
 
 def plan():
@@ -84,14 +91,12 @@ def truth(ep, pid, kind):
     fd = firm_data(ep, pid)
     if kind == "contracts":
         return float(len(fd.contracts))
-    if kind == "score":
-        return fd.score
-    if kind == "worst":
+    if kind in ("best", "worst"):
         profits = [contract_profit(ep, fd, cid) for cid in fd.contracts]
-        return min(profits) if profits else None
+        return (max if kind == "best" else min)(profits) if profits else None
     if kind == "market":
         return market_score(ep, LOSS_WEIGHT)["score"]
-    return float(fd.days)
+    return float(sum(1 for s in fd.settlement.values() if s.get("receive_day") is not None and s.get("days_late")))
 
 
 def question_messages(base, asked):

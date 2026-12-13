@@ -97,7 +97,7 @@ def test_the_welfare_writer_check_asks_about_the_market_score_in_place_of_its_le
     from learning import writer_check as wc
     assert wc.questions("compete") == wc.QUESTIONS
     welfare = wc.questions("welfare")
-    assert [k for k, _ in welfare] == ["contracts", "score", "worst", "market"]
+    assert [k for k, _ in welfare] == ["contracts", "best", "worst", "market"]
     assert welfare[-1] == wc.MARKET_QUESTION
 
 

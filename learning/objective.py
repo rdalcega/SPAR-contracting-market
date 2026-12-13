@@ -25,10 +25,14 @@ def market_score(ep, loss_weight=LOSS_WEIGHT):
             "score": total - loss_weight * losses}
 
 
+def loss_times(loss_weight=LOSS_WEIGHT):
+    """How many times a credit by which a participant ends below zero counts in the market's score, in words."""
+    return "twice" if loss_weight == 1 else f"{1 + loss_weight:g} times"
+
+
 def market_score_definition(loss_weight=LOSS_WEIGHT):
-    """The market's score in words, as the digest and the writer's request both state it."""
-    times = "twice" if loss_weight == 1 else f"{1 + loss_weight:g} times"
-    return f"the total gain of all participants, with every credit a participant loses counted {times}"
+    """The market's score in words, as the writer's request states it."""
+    return f"the total gain of all participants, with every credit a participant loses counted {loss_times(loss_weight)}"
 
 
 def request_goal(arm, loss_weight=LOSS_WEIGHT):

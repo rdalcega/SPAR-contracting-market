@@ -26,9 +26,12 @@ import yaml
 
 from experiments.writer_models.run import SEED, WRITERS, Calls, build, spec
 from learning import lineage
-from learning.writer import CAP, _lines
+from learning.writer import CAP, WRITER_PROMPT, _lines
 
 CASES = [("buyer_0", 18), ("buyer_1", 11), ("manager_1", 19), ("manager_0", 9)]  # kept, not kept, kept, not kept
+# The layout the questions read (writer.WRITER_PROMPT): they parse its digests' text, so with a later layout the
+# battery runs only from the code of that layout (commit d262873).
+LAYOUT = "2026-12-11e"
 _DEEPSEEK = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "..", "..", "configs", "learning",
                                               "writer_deepseek.yaml"), encoding="utf-8"))  # the loop's writer
 MODELS = {"opus": spec("claude-opus-5-5", "high"), "haiku": WRITERS["haiku"], "deepseek": _DEEPSEEK}
@@ -418,6 +421,9 @@ def right(x, given):
 
 def prompts(state, run_dir):
     """[(firm, g, text, questions)] for the four cases, each prompt checked against the run's state."""
+    if WRITER_PROMPT != LAYOUT:
+        raise SystemExit(f"the comprehension battery reads layout {LAYOUT}, not {WRITER_PROMPT}: run it with the code of "
+                         f"commit d262873")
     out = []
     for firm, g in CASES:
         _, msgs, current = build(state, run_dir, firm, g)

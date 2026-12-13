@@ -52,6 +52,7 @@ def test_right(kind, truth, tol, given, ok):
 
 
 @pytest.mark.skipif(not RUN, reason="set WRITER_COMPREHENSION_RUN to the Haiku compete run r70")
+@pytest.mark.skipif(c.WRITER_PROMPT != c.LAYOUT, reason="the battery reads layout 2026-12-11e (commit d262873)")
 def test_the_four_prompts_read_back_and_their_truths_score_full(tmp_path):
     from learning import lineage
     state = lineage.load(os.path.join(RUN, "state.json"))

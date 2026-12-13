@@ -51,7 +51,7 @@ from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
 from learning.writer import (AGAIN, CAP, CURRENT, LENGTHS, OTHER, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
-                            model_writer, rules_text)
+                            model_writer, rationale_text, rules_text)
 from market import models
 
 SEED = 20261210
@@ -276,7 +276,8 @@ def build(state, run_dir, firm, g, contracts=False, other="diff"):
         lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
     prompt = messages(rules, history, current, digests, cap=CAP, arm=spec["arm"], loss_weight=spec["loss_weight"],
                       role=role, seeds=spec["seeds_per_generation"],
-                      margin=spec["margin"], margin_in_se=spec["margin_in_se"], generation=g)
+                      margin=spec["margin"], margin_in_se=spec["margin_in_se"], generation=g,
+                      config=eps[0][1].config)
     if contracts:  # the probe's table (T1, 2026-12-11c), dropped from the writer's prompt after it
         shown = paired([d + (contract_rows(ep, ep.id_of(role, seat)),) for d, (_, ep) in zip(digests, eps)])
         prompt = [{"role": "user", "content": with_contracts(prompt[0]["content"], [d[0] for d in shown],
@@ -288,7 +289,8 @@ def build(state, run_dir, firm, g, contracts=False, other="diff"):
     if not (rebuilt.get(rules_head) or "").endswith(recorded.get(rules_head) or "\0"):
         raise ValueError(f"{firm} g{g}: the rebuilt prompt's section {rules_head!r} differs from the recorded one")
     def instructions(heads):  # from 2026-12-11e the heading names the version and the rationale follows the text
-        return next((b for h, b in heads.items() if h == CURRENT or h.startswith(CURRENT + ": ")), None)
+        body = next((b for h, b in heads.items() if h == CURRENT or h.startswith(CURRENT + ": ")), None)
+        return None if body is None else body.split("\n\nRationale (by the writer of ")[0]  # its label changed in 2026-12-13a
 
     if not (instructions(rebuilt) or "").startswith(instructions(recorded) or "\0"):
         raise ValueError(f"{firm} g{g}: the rebuilt prompt's current instructions differ from the recorded ones")
@@ -425,6 +427,9 @@ def latest_test(state, firm, g, a, b):
 
 
 def probe_questions(state, firm, g, text, current, rng):
+    if "Your score: " not in text:
+        raise SystemExit("the probe reads each digest's \"Your score:\" line, which layout 2026-12-13a dropped: run it "
+                         "from commit d262873 (layout 2026-12-11e)")
     eps = episodes(text)
     score = {k: float(re.search(r"Your score: (-?\d+(?:\.\d+)?)", body)[1]) for k, _, _, body in eps}
     cur = [k for k, v, _, _ in eps if v == current]
@@ -800,8 +805,7 @@ def full_other(text, versions, current):
            f"firm's current instructions (version {current}) above shows what the latest test compared.\n\n"
            + other["text"])
     if other["generation"]:
-        new += ("\n\nRationale (by the writer of version {oid}, written before its test): ".replace("{oid}", str(oid))
-                + ((other.get("rationale") or "").strip() or "(none)"))
+        new += "\n\n" + rationale_text(other)
     old = f"== {head} ==\n\n{body}\n\n== "
     if text.count(old) != 1:
         raise ValueError(f"the section {head!r} is not found once")

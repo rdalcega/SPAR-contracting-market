@@ -321,7 +321,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
                         arm=spec["arm"], loss_weight=spec["loss_weight"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
                         seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"],
-                        generation=g, skipped={gen: why for gen, why in fs.skipped})
+                        generation=g, skipped={gen: why for gen, why in fs.skipped}, config=eps[0][1].config)
         _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
