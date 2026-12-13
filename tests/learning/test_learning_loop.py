@@ -758,14 +758,13 @@ def test_the_welfare_goal_counts_each_credit_below_zero_twice():
     assert "Revise your firm's instructions to raise " + request_goal("welfare") in _prompt("welfare")
 
 
-def test_the_rationale_request_asks_how_many_contracts_each_change_applies_to_and_checks_against_the_rules():
+def test_the_rationale_request_asks_for_the_cases_each_change_bears_on_and_checks_against_the_rules():
     from learning.writer import messages
     request = _prompt().split("== REQUEST ==")[1]
     assert ("first summarise where the score your firm is judged on was gained and lost in these episodes: the largest "
             "items either way") in request
-    assert ("Then, for each change you make (an addition, an edit or a removal), say how many contracts in these "
-            "episodes it would have applied to (for a removal, the removed line applied to) and how they turned out; "
-            "give the evidence for and against it, from these episodes or the rules (\"none\" where there is none), any "
+    assert ("Then, for each change you make (an addition, an edit or a removal), give the observed cases that bear "
+            "on it, the evidence for and against it, from these episodes or the rules (\"none\" where there is none), any "
             "calculation it rests on with its assumptions, and what these episodes cannot show; changes may be "
             "explained together, and \"no evidence in these episodes\" is an allowed answer. Check the whole revised "
             "text, kept lines included, for rules that contradict each other, within a line or between lines, and for "
@@ -776,7 +775,7 @@ def test_the_rationale_request_asks_how_many_contracts_each_change_applies_to_an
     for arm in ("sham", "compete_no_messages"):
         assert _prompt(arm).split("== REQUEST ==")[1] == request
     first = messages("RULES", V0, 0, [(0, "d")], role="buyer")[0]["content"].split("== REQUEST ==")[1]
-    assert "say how many contracts in these episodes it would have applied to" in first  # generation 1: the same
+    assert "give the observed cases that bear on it, the evidence for and against it" in first  # generation 1
 
 
 def test_the_notes_say_what_a_net_cannot_show_when_readings_were_seen_and_when_a_buyers_value_is_known():

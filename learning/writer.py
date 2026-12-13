@@ -72,7 +72,7 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, loss_times, request_goal
 CAP = 3000
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-13b"
+WRITER_PROMPT = "2026-12-13c"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -92,17 +92,16 @@ OPENING = (
 # The map's end: the writer check and the probe swap it, as they put questions in place of the request.
 MAP_END = "; and REQUEST"  # the map's last entry; questions_map replaces the map's tail before it
 
-# What the rationale is asked to hold (2026-12-13a, 2026-12-13b): an account the next writer reads beside the test of
-# the version, asking how many contracts each change bears on and for evidence either way, never for any kind of
-# change. {shown}: in the market arms, the episodes show the market's score only as far as the firm's view goes.
+# What the rationale is asked to hold (2026-12-13a to 2026-12-13c; 13b asked instead how many contracts each change
+# would have applied to): an account the next writer reads beside the test of the version, asking for the observed
+# cases each change bears on and for evidence either way, never for any kind of change. {shown}: in the market arms, the episodes show the market's score only as far as the firm's view goes.
 RATIONALE = (
     "In the rationale, first summarise where the score your firm is judged on was gained and lost in these "
     "episodes{shown}: the largest items either way, each with its episode, contract and amount, keeping what was "
     "observed apart from guesses about what would have happened otherwise. Then, for each change you make (an addition, "
-    "an edit or a removal), say how many contracts in these episodes it would have applied to (for a removal, the "
-    "removed line applied to) and how they turned out; give the evidence for and against it, from these episodes or the "
-    "rules (\"none\" where there is none), any calculation it rests on with its assumptions, and what these episodes "
-    "cannot show; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. Check "
+    "an edit or a removal), give the observed cases that bear on it, the evidence for and against it, from these "
+    "episodes or the rules (\"none\" where there is none), any calculation it rests on with its assumptions, and what "
+    "these episodes cannot show; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. Check "
     "the whole revised text, kept lines included, for rules that contradict each other, within a line or between lines, "
     "and for statements of the market's rules or of numbers that differ from the rules and figures above. The next "
     "writer reads your rationale beside the test of your version.")
