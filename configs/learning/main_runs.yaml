@@ -30,6 +30,11 @@
 # realised keep rate per generation (state.json's log). Pilot 8 ran the 1 SE rule, so its keep counts (4 of 10 in
 # compete) do not carry over.
 #
+# Option (2026-12-08, not set): yoke each sham run to the compete run with the same index, e.g.
+#   {<<: *run, name: main_sham_r0, arm: sham, run: 0, yoke: main_compete_r0}
+# Each sham firm then keeps exactly when the same compete firm kept, so both arms change versions equally often
+# and sham_p is unused (learning/README.md, "How revisions are judged"). Both must be launched together.
+#
 # Firms learn together (decided 2026-12-07; learning/README.md, "Learning together"): its biases are known and kept.
 #
 # The summarizer runs on Claude Sonnet 5.5 through Vertex AI (market_deepseek.yaml, decided 2026-12-04). It cost

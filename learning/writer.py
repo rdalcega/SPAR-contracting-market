@@ -19,7 +19,7 @@ The prompt holds, in order:
 
 The reply must hold the full revised instructions between <instructions> tags and a short rationale between
 <rationale> tags. Agent IDs are removed from the instructions; instructions over the cap, empty ones, or a reply
-without the tags count as unusable. One retry is made; if that also fails, the firm keeps its current version (the
+without the tags count as unusable. Up to `retries` retries are made (the loop's writer_retries, 2 by default); if they all fail, the firm keeps its current version (the
 loop records and reports it). Each attempt keeps the reply's text and, from a real model, its reasoning, for audit
 only: no prompt ever includes the reasoning, and a retry shows the writer only its earlier reply's text.
 
@@ -63,6 +63,28 @@ REQUEST = (
 )
 RETRY = ("Your reply could not be used: {why}. Reply again with the full instructions between <instructions> and "
          "</instructions> (under {cap} characters) and a short rationale between <rationale> and </rationale>.")
+# Over the cap, the retry names a target with room to spare: told only "under 3000", writers trimmed 10 to 20
+# characters a try and stayed over (pilot8r_compete, generation 6, 2026-12-08).
+TARGET_SHARE = 0.9
+RETRY_LONG = ("Your reply could not be used: the instructions are {n} characters, {over} over the {cap}-character "
+              "limit. Cut them to about {target} characters, for example by merging or dropping your least important "
+              "rules. Reply again with the full instructions between <instructions> and </instructions> and a short "
+              "rationale between <rationale> and </rationale>.")
+
+
+# A last resort, not a larger cap: when every retry is still unusable, the shortest reply at most this share over
+# the cap is used rather than none. The writers that never fit ended 0.6% to 2.7% over (pilot8r_compete,
+# generations 2, 6, 9 and 10), each costing its firm a generation. The request still asks for under the cap and the
+# retries for about TARGET_SHARE of it, so writers keep aiming under.
+OVER_CAP_SHARE = 0.05
+
+
+def retry_message(text, why, cap=CAP):
+    """The message after an unusable reply: with a target length when the instructions were over the cap."""
+    n = _length(text)
+    if n is not None and n > cap:
+        return RETRY_LONG.format(n=n, over=n - cap, cap=cap, target=int(cap * TARGET_SHARE))
+    return RETRY.format(why=why, cap=cap)
 
 _INSTR = re.compile(r"<instructions>(.*?)</instructions>", re.S)
 _RATIONALE = re.compile(r"<rationale>(.*?)</rationale>", re.S)
@@ -171,6 +193,12 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
+def _length(text):
+    """The length of the reply's instructions as parse counts it, or None without an <instructions> block."""
+    found = _INSTR.search(turns.strip_think(text or ""))
+    return len(ID.sub("another participant", found[1].strip())) if found else None
+
+
 def parse(text, cap=CAP):
     """(instructions, rationale, why it is unusable or None)."""
     text = turns.strip_think(text or "")
@@ -191,6 +219,7 @@ class Revision:
     instructions: str | None  # None: no usable revision
     rationale: str
     attempts: list = field(default_factory=list)  # [{messages, reply, reasoning, why}]
+    over_cap: int | None = None  # the length used when every attempt was over the cap (OVER_CAP_SHARE), else None
 
     @property
     def ok(self):
@@ -200,7 +229,8 @@ class Revision:
 def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm="compete", loss_weight=LOSS_WEIGHT,
            context_tokens=None, reply_tokens=0, max_prompts=MAX_PROMPTS, *, role):
     """complete(messages) -> the reply's text, or a models.Reply (whose reasoning the attempt then keeps). One
-    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. With
+    revision from the prompt `messages` builds, with up to `retries` retries on an unusable reply. When none is
+    usable, the shortest reply at most OVER_CAP_SHARE over the cap is used (`over_cap` gives its length). With
     `context_tokens`, the prompt is checked first (check_prompt)."""
     msgs = messages(rules, versions, current, digests, cap, arm, loss_weight, max_prompts, role=role)
     attempts = []
@@ -220,7 +250,12 @@ def revise(complete, rules, versions, current, digests, cap=CAP, retries=1, arm=
         if why is None:
             return Revision(instructions, rationale, attempts)
         msgs = msgs + [{"role": "assistant", "content": text or ""},
-                       {"role": "user", "content": RETRY.format(why=why, cap=cap)}]
+                       {"role": "user", "content": retry_message(text, why, cap)}]
+    ceiling = int(cap * (1 + OVER_CAP_SHARE))
+    near = [(len(i), k, i, r) for k, a in enumerate(attempts) for i, r, _ in [parse(a["reply"], ceiling)] if i]
+    if near:  # every attempt failed; the shortest within the ceiling (any of them is over the cap) is used
+        n, _, instructions, rationale = min(near)
+        return Revision(instructions, rationale, attempts, over_cap=n)
     return Revision(None, "", attempts)
 
 

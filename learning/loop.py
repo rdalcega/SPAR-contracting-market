@@ -12,6 +12,11 @@ A run's spec (YAML) holds:
   margin, margin_in_se keep a revision when its mean difference > margin (x its standard error if margin_in_se)
                        (the main runs: margin 0, learning/README.md, "How revisions are judged")
   sham_p               the sham arm's probability of keeping a revision
+  yoke                 sham only: the name of another run in the same `out` (compete or welfare, normally the one
+                       with the same `run`) whose decisions this run copies in place of the coin: each firm keeps
+                       its revision in generation g exactly when the same firm did there, so the sham changes
+                       versions as often as that run. sham_p is then unused. The run waits for that generation's
+                       decision before deciding its own, so both should be launched together (default: none)
   loss_weight          welfare arm: the extra weight on participants' losses in the market's score (default 1:
                        every credit lost counts twice; objective.py)
   digests              digests in each writer prompt (default 8). After a test, in every arm but sham: half from
@@ -19,6 +24,9 @@ A run's spec (YAML) holds:
                        a firm that had no challenger): all from the current version's plays. At most
                        seeds_per_generation (a version of a test played one play a seed), so that every arm reads
                        the same number, and the same opening
+  writer_retries       times the writer is asked again after an unusable reply (over the cap, no tags, empty)
+                       before the firm keeps its version for the generation (default 2; runs before 2026-12-08 had 1).
+                       A resume may change it: the change is recorded in the alerts and the run's log
   max_prompts          versions of its instructions a firm's writer sees at most (default 8; the oldest are left
                        out first, never the current one, and every test is still listed)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
@@ -58,11 +66,13 @@ from .episodes import Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import CAP, MAX_PROMPTS, mock_writer, model_writer, resolve_writer, revise, rules_text
+from .writer import CAP, MAX_PROMPTS, OVER_CAP_SHARE, mock_writer, model_writer, resolve_writer, revise, rules_text
 
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
             "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
-            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0}
+            "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
+            "yoke": None, "writer_retries": 2}
+YOKE_POLL_S = 30  # how often a yoked run looks again for the decision it copies
 WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
               "network_patience_s": 900}
 
@@ -96,7 +106,7 @@ def _writer_llm(spec):
 
 # What a resume may change: how long the run goes on and how it is operated. Everything else decides what the run
 # plays, writes or keeps, so a run extended later (more generations) is the run it would have been had it gone on.
-RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries",
+RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries", "writer_retries",
              "max_dropped_seeds")  # gone, but still in the specs of runs started before, which may resume
 
 
@@ -122,6 +132,9 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
+    if not isinstance(spec["writer_retries"], int) or isinstance(spec["writer_retries"], bool) \
+            or spec["writer_retries"] < 0:
+        raise ValueError(f"writer_retries must be a whole number of at least 0, not {spec['writer_retries']!r}")
     for key in ("seeds_per_generation", "digests", "max_prompts"):
         if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
@@ -132,9 +145,33 @@ def check_spec(spec):
         raise ValueError(f"arm compete_no_messages needs message_channels off, not {channels!r}")
     if spec["writer"] != "mock" and not spec["writer_context_tokens"]:
         raise ValueError("a real writer needs writer_context_tokens: its context window on the endpoint")
+    if spec["yoke"] is not None:
+        if spec["arm"] != "sham":
+            raise ValueError(f"only a sham run may be yoked, not a {spec['arm']} run")
+        if not isinstance(spec["yoke"], str) or spec["yoke"] in ("", spec["name"]):
+            raise ValueError(f"yoke must name another run, not {spec['yoke']!r}")
     if spec["parallel"] is None:
         spec["parallel"] = 2 * spec["seeds_per_generation"]
     return spec
+
+
+def _yoked(spec, g):
+    """{firm: kept} from the yoked run's decision for generation g, read from its state file. Waits (polling every
+    YOKE_POLL_S) until that run has decided g, saying once that it waits."""
+    path = os.path.join(spec["out"], spec["yoke"], "state.json")
+    said = False
+    while True:
+        if os.path.exists(path):
+            other = lineage.load(path)
+            if other.spec.get("arm") == "sham":
+                raise ValueError(f"{spec['yoke']} is a sham run: a yoke copies a run whose decisions are measured")
+            entry = next((e for e in other.log if e.get("step") == "decided" and e.get("generation") == g), None)
+            if entry is not None:
+                return {firm: bool(entry["decisions"][firm_key(firm)]["kept"]) for firm in design.FIRMS}
+        if not said:
+            _say(f"{spec['name']}: generation {g} waits for {spec['yoke']}'s decision, which it copies")
+            said = True
+        time.sleep(YOKE_POLL_S)
 
 
 def _not_ok(folders):
@@ -178,6 +215,14 @@ def _run(spec, writer_factory, limiter):
     if os.path.exists(path):
         state = lineage.load(path)
         check_resume(state.spec, spec)
+        before = state.spec.get("writer_retries", 1)  # runs started before the setting existed had 1
+        if before != spec["writer_retries"]:
+            _alert(spec, f"writer_retries is {spec['writer_retries']} from generation {state.generation + 1} on "
+                         f"(it was {before})")
+            state.log.append({"generation": state.generation + 1, "step": "writer_retries", "from": before,
+                              "to": spec["writer_retries"]})
+            state.spec["writer_retries"] = spec["writer_retries"]
+            lineage.save(state, path)
     else:  # saved before anything is played, so a resume of a starting batch that stopped checks its spec
         state = lineage.RunState(spec=spec)
         lineage.save(state, path)
@@ -239,7 +284,7 @@ def _run(spec, writer_factory, limiter):
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
             decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
-                               loss_weight=spec["loss_weight"])
+                               loss_weight=spec["loss_weight"], yoked=_yoked(spec, g) if spec["yoke"] else None)
             entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
@@ -301,8 +346,12 @@ def _write(spec, state, g, writer_factory, tracker, save):
         current = fs.version(fs.current).text
         result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
                         arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
-                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0])
+                        context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
+                        retries=spec["writer_retries"])
         _save_writer_record(spec, g, firm, fs.current, plan, result)
+        if result.over_cap:
+            _alert(spec, f"generation {g}: {firm_key(firm)} used a revision of {result.over_cap} characters, over "
+                         f"the {CAP} cap (within {OVER_CAP_SHARE:.0%}), after {spec['writer_retries']} retries")
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -338,7 +387,7 @@ def _save_writer_record(spec, g, firm, current, plan, result):
     digests_from = [{"version": vid, "current": vid == current, "episodes": folders} for vid, folders in plan]
     with open(os.path.join(folder, f"{firm_key(firm)}.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump({"digests_from": digests_from, "ok": result.ok, "instructions": result.instructions,
-                        "rationale": result.rationale, "attempts": result.attempts}, f, allow_unicode=True,
+                        "rationale": result.rationale, "over_cap": result.over_cap, "attempts": result.attempts}, f, allow_unicode=True,
                        sort_keys=False, width=120)
 
 

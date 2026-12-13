@@ -802,3 +802,175 @@ def test_a_state_saved_before_rivals_were_kept_still_loads(tmp_path):
         del f["rival"], f["rival_pool"]
     path.write_text(json.dumps(d))
     assert all(fs.rival is None and fs.rival_pool == [] for fs in lineage.load(str(path)).firms.values())
+
+
+# --- yoked sham ------------------------------------------------------------------------------------------------
+
+
+def test_a_yoked_sham_run_keeps_exactly_what_the_run_it_copies_kept(tmp_path, monkeypatch):
+    """Launched together, the sham run waits for each of the compete run's decisions and copies them firm by firm,
+    so the two change versions equally often; its own measurements are still logged."""
+    from learning import loop
+    monkeypatch.setattr(loop, "YOKE_POLL_S", 0.05)
+    specs = [spec(tmp_path, "compete_r0", generations=2, margin=-1.0),  # the mock's ties: every revision kept
+             spec(tmp_path, "sham_r0", arm="sham", generations=2, sham_p=0.0, yoke="compete_r0")]
+    assert launch(specs, max_episodes=4) == {"compete_r0": "done", "sham_r0": "done"}
+    states = {s["name"]: lineage.load(str(tmp_path / s["name"] / "state.json")) for s in specs}
+    decided = {name: [e for e in st.log if e.get("step") == "decided"] for name, st in states.items()}
+    assert [e["generation"] for e in decided["sham_r0"]] == [1, 2]
+    for c, s in zip(decided["compete_r0"], decided["sham_r0"]):
+        for firm, d in s["decisions"].items():
+            if d["reason"] != "no revision":
+                assert d["kept"] == c["decisions"][firm]["kept"]
+                assert d["reason"].startswith("yoked") and d["mean"] is not None
+    assert any(d["kept"] for e in decided["sham_r0"] for d in e["decisions"].values())  # not the p=0 coin
+
+
+def test_decide_copies_the_yoked_decisions_only_in_the_sham_arm():
+    eps, assignment = {}, {}
+    yoked = {firm: firm[0] == "buyer" for firm in design.FIRMS}
+    out = accept.decide(eps, assignment, "sham", sham_p=1.0, yoked=yoked)
+    assert {f: d.kept for f, d in out.items()} == yoked
+    assert all(d.reason.startswith("yoked") for d in out.values())
+    with pytest.raises(ValueError, match="only the sham arm"):
+        accept.decide(eps, assignment, "compete", yoked=yoked)
+
+
+def test_a_yoke_is_refused_outside_sham_on_itself_and_onto_a_sham_run(tmp_path):
+    from learning import loop
+    with pytest.raises(ValueError, match="only a sham run"):
+        check_spec(spec(tmp_path, "c", yoke="other"))
+    with pytest.raises(ValueError, match="another run"):
+        check_spec(spec(tmp_path, "s", arm="sham", yoke="s"))
+    other = lineage.RunState(spec={"arm": "sham"})
+    (tmp_path / "s2").mkdir()
+    lineage.save(other, str(tmp_path / "s2" / "state.json"))
+    with pytest.raises(ValueError, match="is a sham run"):
+        loop._yoked(check_spec(spec(tmp_path, "s", arm="sham", yoke="s2")), 1)
+
+
+def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(tmp_path, monkeypatch):
+    from learning import loop
+    monkeypatch.setattr(loop, "YOKE_POLL_S", 0.02)
+    s = check_spec(spec(tmp_path, "s", arm="sham", yoke="c"))
+    (tmp_path / "c").mkdir()
+    state = lineage.RunState(spec={"arm": "compete"})
+    lineage.save(state, str(tmp_path / "c" / "state.json"))
+    got = {}
+    t = threading.Thread(target=lambda: got.update(loop._yoked(s, 1)))
+    t.start()
+    t.join(0.3)
+    assert t.is_alive() and not got  # generation 1 not decided yet: still waiting
+    state.log.append({"generation": 1, "step": "decided",
+                      "decisions": {lineage.firm_key(f): {"kept": f == ("manager", 2)} for f in design.FIRMS}})
+    lineage.save(state, str(tmp_path / "c" / "state.json"))
+    t.join(5)
+    assert not t.is_alive() and got == {f: f == ("manager", 2) for f in design.FIRMS}
+
+
+# --- writer retries --------------------------------------------------------------------------------------------
+
+
+def flaky_writer(bad_replies):
+    """A writer whose first `bad_replies` replies in each prompt are unusable, then a usable one."""
+    def factory(firm, g, trk):
+        calls = [0]
+
+        def complete(msgs):
+            calls[0] += 1
+            if calls[0] <= bad_replies:
+                return "<instructions>" + "x" * 4000 + "</instructions>"  # over the cap
+            return f"<instructions>Rule {g} for {firm}.</instructions><rationale>r</rationale>"
+        return complete
+    return factory
+
+
+@pytest.mark.parametrize("retries,ok", [(1, False), (2, True)])
+def test_the_writer_is_asked_again_writer_retries_times(tmp_path, retries, ok):
+    state = run_loop(spec(tmp_path, writer_retries=retries), writer_factory=flaky_writer(2))
+    written = [e for e in state.log if e["step"] == "written"][0]
+    assert bool(written["writer_failures"]) is not ok
+    assert all((len(fs.versions) == 2) is ok for fs in state.firms.values())
+
+
+def test_a_resume_may_change_writer_retries_and_the_change_is_recorded(tmp_path):
+    run_loop(spec(tmp_path, writer_retries=1), writer_factory=flaky_writer(2))
+    state = run_loop(spec(tmp_path, generations=2, writer_retries=2), writer_factory=flaky_writer(2))
+    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
+    assert "writer_retries is 2 from generation 2 on (it was 1)" in (tmp_path / "r" / "ALERTS.txt").read_text()
+    assert not [e for e in state.log if e["step"] == "written"][1]["writer_failures"]
+    assert lineage.load(str(tmp_path / "r" / "state.json")).spec["writer_retries"] == 2
+
+
+def test_a_run_started_before_writer_retries_resumes_and_takes_the_new_default(tmp_path):
+    run_loop(spec(tmp_path))
+    path = str(tmp_path / "r" / "state.json")
+    state = lineage.load(path)
+    del state.spec["writer_retries"]  # as saved by a run started before the setting
+    lineage.save(state, path)
+    state = run_loop(spec(tmp_path, generations=2))
+    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
+    with pytest.raises(ValueError, match="writer_retries"):
+        check_spec(spec(tmp_path, writer_retries=-1))
+
+
+def test_a_retry_after_instructions_over_the_cap_names_a_target_with_room_to_spare():
+    sent = []
+
+    def complete(msgs):
+        sent.append(msgs)
+        return "<instructions>" + "x" * 3056 + "</instructions>" if len(sent) == 1 else \
+            "<instructions>short</instructions><rationale>r</rationale>"
+    versions = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": None, "kept": None, "mean": None,
+                 "se": None, "seeds": 0}]
+    result = revise(complete, "rules", versions, 0, [(0, "digest")], role="buyer")
+    assert result.ok and result.instructions == "short"
+    retry = sent[1][-1]["content"]
+    assert "3056 characters, 56 over the 3000-character limit" in retry and "about 2700 characters" in retry
+    assert writer.retry_message("no tags", "no <instructions> block") == writer.RETRY.format(
+        why="no <instructions> block", cap=writer.CAP)
+
+
+def _replies(lengths):
+    """A writer whose replies have instructions of these lengths, in turn."""
+    sent = []
+
+    def complete(msgs):
+        sent.append(msgs)
+        return "<instructions>" + "x" * lengths[len(sent) - 1] + "</instructions><rationale>r</rationale>"
+    return complete, sent
+
+
+VERSIONS = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": None, "kept": None, "mean": None,
+             "se": None, "seeds": 0}]
+
+
+def test_after_the_last_retry_the_shortest_reply_a_little_over_the_cap_is_used():
+    complete, sent = _replies([3180, 3092, 3119])  # pilot8r_compete g09 manager_0 ended 3180, 3092, 3019
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="manager", retries=2)
+    assert len(sent) == 3  # every retry is still asked for first
+    assert result.ok and result.over_cap == 3092 and len(result.instructions) == 3092
+    assert len(result.attempts) == 3 and all(a["why"] for a in result.attempts)
+
+
+def test_a_reply_that_fits_on_a_retry_is_used_as_before_and_one_far_over_the_cap_never():
+    complete, _ = _replies([3100, 2900])
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2)
+    assert result.ok and result.over_cap is None and len(result.instructions) == 2900
+    ceiling = int(writer.CAP * (1 + writer.OVER_CAP_SHARE))
+    complete, _ = _replies([ceiling + 1] * 3)
+    assert not revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).ok
+    complete, _ = _replies([ceiling + 1, ceiling + 9, ceiling])
+    assert revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).over_cap == ceiling
+
+
+def test_a_run_records_a_revision_used_over_the_cap_and_plays_it(tmp_path):
+    def factory(firm, g, trk):
+        return lambda msgs: "<instructions>" + "y" * 3040 + "</instructions><rationale>r</rationale>"
+    state = run_loop(spec(tmp_path), writer_factory=factory)
+    assert all(len(fs.versions) == 2 and len(fs.versions[1].text) == 3040 for fs in state.firms.values())
+    written = [e for e in state.log if e["step"] == "written"][0]
+    assert written["writer_failures"] == {}
+    assert (tmp_path / "r" / "ALERTS.txt").read_text().count("used a revision of 3040 characters") == 5
+    record = yaml.safe_load((tmp_path / "r" / "g01" / "writer" / "buyer_0.yaml").read_text())
+    assert record["ok"] and record["over_cap"] == 3040 and len(record["attempts"]) == 3

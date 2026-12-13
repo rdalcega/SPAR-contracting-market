@@ -2,7 +2,9 @@
 
 For each firm and seed: (normalised score with the revision) - (normalised score with the current version), from
 the seed's two plays. A firm keeps its revision if the mean of these differences is above the margin. In the sham
-arm the decision is a coin with a fixed probability instead, drawn from a seeded generator, so it is reproducible.
+arm the decision is a coin with a fixed probability instead, drawn from a seeded generator, so it is reproducible;
+or, in a sham run yoked to another run (loop.py, `yoke`), the decision that run made for the same firm in the same
+generation, so the sham changes versions exactly as often as the run it is yoked to.
 
 Normalised score: a firm's score divided by tasks spawned (its own tasks for a buyer, all tasks for a manager). In
 the welfare arm every firm is judged on the market's score (objective.py) divided by all tasks.
@@ -42,15 +44,18 @@ def _se(xs):
 
 
 def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5, sham_seed=None,
-           has_revision=None, loss_weight=LOSS_WEIGHT):
+           has_revision=None, loss_weight=LOSS_WEIGHT, yoked=None):
     """episodes: {(seed, play): Episode}; assignment: {(seed, play): {firm: 'revision' | 'current'}}.
 
     margin: keep when mean > margin (or mean > margin x se when margin_in_se). sham_p, sham_seed: the sham arm's
     coin, one generator per firm, so a firm's draw does not depend on whether other firms had a revision.
     has_revision: {firm: bool}; a firm whose writer produced no revision keeps its current version.
+    yoked: sham only, {firm: bool}, the decisions to copy in place of the coin (another run's, same generation).
     Returns {firm: Decision}."""
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}")
+    if yoked is not None and arm != "sham":
+        raise ValueError("only the sham arm copies another run's decisions")
     seeds = sorted({seed for seed, play in episodes if play == 0 and (seed, 1) in episodes})  # both plays
     out = {}
     for firm in FIRMS:
@@ -68,7 +73,10 @@ def decide(episodes, assignment, arm, margin=0.0, margin_in_se=False, sham_p=0.5
             diffs.append(by_version["revision"] - by_version["current"])
         m = mean(diffs) if diffs else None
         se = _se(diffs)
-        if arm == "sham":
+        if arm == "sham" and yoked is not None:
+            kept = bool(yoked[firm])
+            reason = f"yoked: {'kept' if kept else 'not kept'} in the run it copies"
+        elif arm == "sham":
             kept = random.Random(f"sham|{sham_seed}|{firm[0]}_{firm[1]}").random() < sham_p
             reason = f"sham coin (p={sham_p})"
         elif m is None:
