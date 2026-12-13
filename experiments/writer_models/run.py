@@ -50,7 +50,7 @@ from learning.accept import normalised_score
 from learning.loop import _assignment, _writer_llm
 from learning.episodes import episode_folder
 from learning.objective import request_goal
-from learning.writer import (AGAIN, CAP, CURRENT, LENGTHS, OTHER, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
+from learning.writer import (AGAIN, CAP, CURRENT, LENGTHS, OTHER, WRITER_PROMPT, other_text, questions_map, paired, version_role, retry_text, diff_text, messages,
                             model_writer, rationale_text, rules_text)
 from market import models
 
@@ -76,8 +76,7 @@ EPISODE = re.compile(r"== EPISODE (\d+)(?: \(SEED \d+(?:; same seed as episode \
 
 JUDGE_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is the prompt that three AI \
 writers each received, word for word. Each wrote one revision of the firm's instructions, shown under REVISION X, Y \
-and Z: the full instructions, how they differ from the current instructions (in the notation of the prompt's \
-VERSIONS section) and the writer's rationale.
+and Z: the full instructions, how they differ from the current instructions (in this notation: a change starts with \"@\" and the line of the current instructions it comes after; then a line starting \"- \" is in the current instructions only, and a line starting \"+ \" is in the revision only; every other line is the same in both, blank lines and spaces at line ends aside) and the writer's rationale.
 
 Your task, as a judge:
 1. Compare and contrast the three revisions. For each, say what it changes, how well its changes follow from the \
@@ -259,6 +258,8 @@ def build(state, run_dir, firm, g, contracts=False, other="diff"):
     full_other); refused when its market rules or current instructions differ from the recorded prompt's."""
     if other not in ("diff", "full"):
         raise ValueError(f"other must be diff or full, not {other!r}")
+    if other == "full" and WRITER_PROMPT > DIFF_LAYOUT:
+        raise SystemExit(DIFF_GONE)
     record = yaml.safe_load(open(os.path.join(run_dir, f"g{g:02d}", "writer", f"{firm}.yaml"), encoding="utf-8"))
     recorded = dict((h, b) for h, b in sections(record["attempts"][0]["messages"][0]["content"]) if h)
     spec, fs = state.spec, state.firms[firm]
@@ -734,8 +735,7 @@ def run_variant(calls, state, run_dir, out, samples):
 
 PAIR_TASK = """You are not the writer. Everything between the WRITER PROMPT markers above is a writer's prompt, word \
 for word. Two revisions of the firm's instructions, written from that prompt or from a shorter form of it, follow: \
-REVISION A and REVISION B, each with how it differs from the current instructions (in the notation of the prompt's \
-VERSIONS section) and the writer's rationale.
+REVISION A and REVISION B, each with how it differs from the current instructions (in this notation: a change starts with \"@\" and the line of the current instructions it comes after; then a line starting \"- \" is in the current instructions only, and a line starting \"+ \" is in the revision only; every other line is the same in both, blank lines and spaces at line ends aside) and the writer's rationale.
 
 Judge which of the two you expect to raise {goal} more if played, given all the data in the prompt. Reply with a \
 short comparison between <comparison> and </comparison>, then A, B or TIE between <better> and </better>."""
@@ -897,9 +897,18 @@ def other_verdict(reply):
             "rationale_accurate": {k: v for k, v in acc.items() if k in ("X", "Y") and v in ("yes", "partly", "no")}}
 
 
+# The last layout that shows the other version as a diff: from 2026-12-13d it is shown in full, so the replay that
+# compares the two forms runs only from the code of that layout
+DIFF_LAYOUT = "2026-12-13c"
+DIFF_GONE = (f"the diff-vs-full replay compares a diff with the full text, and layouts after {DIFF_LAYOUT} show only the "
+             f"full text: run it with the code of commit ae6b30c")
+
+
 def run_other(calls, state, run_dir, out, samples, build_only=False):
     """Haiku writes from each case's prompt with the other version as a diff and in full (`samples` each); then Opus
     judges each sample pair blind; then score_other. build_only: build and check every prompt, send nothing."""
+    if WRITER_PROMPT > DIFF_LAYOUT:
+        raise SystemExit(DIFF_GONE)
     haiku, goal = WRITERS["haiku"], request_goal(state.spec["arm"], state.spec["loss_weight"])
     todo, jobs = [], []
     for firm, g in cases(state, run_dir):

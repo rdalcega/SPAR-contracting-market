@@ -178,7 +178,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
     with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
         check_resume(before_latest, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13c'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13d'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
     with pytest.raises(ValueError, match="max_prompts is gone"):
         check_spec(spec(tmp_path, max_prompts=8))
@@ -778,7 +778,7 @@ def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versio
     assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
 
 
-def test_the_writer_sees_other_versions_as_diffs_and_the_current_one_last_before_the_request(tmp_path):
+def test_the_writer_sees_the_other_version_in_full_and_the_current_one_last_before_the_request(tmp_path):
     from learning.writer import AGAIN, LENGTHS, diff_text
     current = "Rule A.\n\nRule B.\nOld anecdote."
     assert diff_text(current, current + "\n") == \
@@ -797,15 +797,16 @@ def test_the_writer_sees_other_versions_as_diffs_and_the_current_one_last_before
     _, text = writer_prompt(tmp_path, "compete", fs)
     other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
-    assert (f'Version 2 is {len(fs.version(2).text)} characters long.\n@ after "Test each result.":\n+ Bid low.\n'
-            '(1 other') in other and other.rstrip().endswith("that writer's account, not an observation): Bids lost.")
-    assert "a line starting \"- \" is in the current instructions only" in other
+    assert (f"Version 2 is shown in full, as written ({len(fs.version(2).text)} characters)." in other
+            and f"\n\n{fs.version(2).text}\n\nRationale (by the writer of version 2" in other
+            and other.rstrip().endswith("that writer's account, not an observation): Bids lost."))
+    assert "@ after" not in other  # the diff is the writer's record's, not the prompt's (diff_text, above)
     again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
     assert again == fs.version(1).text and text.rindex("== EPISODE 8:") < text.index(f"== {AGAIN} ==")
     assert LENGTHS not in text  # one line: its length is the request's
-    assert "THE TEXT TO EDIT\" (17 characters, 2983 under the limit)" in request
-    assert "change any number of lines, or replace all of them" in request
-    assert "verbatim" not in request and "copy each line you keep exactly" in request
+    assert "AGAIN\", are 17 characters long, 2983 under the limit." in request
+    assert "Write your firm's revised instructions in full." in request
+    assert "verbatim" not in request and "copy each line" not in request
 
 
 def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tmp_path):
@@ -820,7 +821,7 @@ def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tm
     current = text.split(head)[1].split("== THE OTHER VERSION")[0]
     assert fs.version(3).text in current and fs.version(3).rationale in current
     other = text.split("== THE OTHER VERSION: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==")[1]
-    assert "+ Rule 11: " in other.split("== HOW VERSIONS")[0] and "Why 11: " in other.split("== HOW VERSIONS")[0]
+    assert "\n\nRule 11: " in other.split("== HOW VERSIONS")[0] and "Why 11: " in other.split("== HOW VERSIONS")[0]
     before = text.split("== NOTES ON READING")[0]
     for v in fs.versions[1:]:
         assert (v.rationale in before) == (v.id in (3, 11)), v.id
@@ -830,7 +831,8 @@ def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tm
     _, text = writer_prompt(tmp_path, "compete", fs)
     assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==" in text
     assert text.count(": VERSION 3 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST) ==") == 4
-    assert "+ Rule 3: " in text.split("== THE OTHER VERSION: VERSION 3, THE INCUMBENT OF THE LATEST TEST ==")[1]
+    assert "\n\nRule 3: " in text.split("== THE OTHER VERSION: VERSION 3, THE INCUMBENT OF THE LATEST TEST ==")[1].split(
+        "== HOW VERSIONS")[0]
 
 
 @pytest.mark.parametrize("arm", ["compete", "sham", "welfare", "compete_no_messages"])

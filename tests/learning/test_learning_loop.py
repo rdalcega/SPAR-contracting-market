@@ -232,8 +232,8 @@ def test_a_dry_run_resumes_and_pairing_cancels_everything_the_mock_ignores(tmp_p
         second = read[(firm, 2)]
         assert second.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 4
         assert second.count(": VERSION 1 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==") == 4
-        assert re.search(r"== THE OTHER VERSION: VERSION 1, THE CHALLENGER OF THE LATEST TEST ==\n\nVersion 1 "
-                         r"is shown by .* Version 1 is \d+ characters long\.\n@ at the start:\n\+ Rule 1-", second)
+        assert re.search(r"== THE OTHER VERSION: VERSION 1, THE CHALLENGER OF THE LATEST TEST ==\n\nVersion 1 is shown "
+                         r"in full, as written \(\d+ characters\)\. Comparing it with .*\n\nRule 1-", second)
         assert ("- generation 1: version 1 (challenger) against version 0 (incumbent): challenger not kept; measured "
                 "effect on your firm's score +0.000 per task (standard error 0.000, 8 seeds; approximate 95% interval +0.000 "
                 "to +0.000") in second
@@ -354,8 +354,8 @@ def test_only_the_current_version_and_the_other_version_of_the_latest_test_are_s
                                "here; that writer's account, not an observation): Results failed.")
     other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
-    assert "these changes are what the latest test compared" in other and "Version 2 is 23 characters long." in other
-    assert "@ at the start:\n- Test each result.\n+ Test each result twice." in other
+    assert "Version 2 is shown in full, as written (23 characters)." in other and "@ at the start" not in other
+    assert "\n\nTest each result twice.\n\nRationale (by the writer of version 2" in other
     assert other.strip().endswith("Rationale (by the writer of version 2, written before its test, from that "
                                   "generation's episodes: the episodes and tests it cites are not the ones shown here; "
                                   "that writer's account, not an observation): Once was not enough.")
@@ -429,7 +429,7 @@ def test_a_table_of_all_the_episodes_comes_before_them_and_the_rules_say_whose_t
 
 
 def test_the_lengths_section_gives_each_lines_length_numbered_as_a_retry_numbers_them_and_they_add_up():
-    from learning.writer import LENGTHS, lengths_text, messages, retry_text
+    from learning.writer import AGAIN, LENGTHS, lengths_text, messages, retry_text
     text = "ROLE: a manager.\n\n1. Bid on every post that pays well enough for the work.\nKeep it short.\n\n\n2. End."
     said = lengths_text(text)
     numbers = [int(n) for n in re.findall(r"^Line \d+, (\d+) characters?:", said, re.M)]
@@ -444,11 +444,11 @@ def test_the_lengths_section_gives_each_lines_length_numbered_as_a_retry_numbers
     assert 'line 3 ("1. Bid on every post that...") 56' in retry_text(parse(reply)[2], reply)  # the same numbering
     two = [*LOST[:1], {**LOST[1], "text": "Test each result.\nBid low."}, *LOST[2:]]
     prompt = messages("RULES", two, 1, PLAYED, role="manager")[0]["content"]
-    assert prompt.index("THE TEXT TO EDIT ==") < prompt.index(f"== {LENGTHS} ==") < prompt.index("== REQUEST ==")
+    assert prompt.index(f"== {AGAIN} ==") < prompt.index(f"== {LENGTHS} ==") < prompt.index("== REQUEST ==")
     assert "the length of each of their lines is listed just above" in prompt.split("== REQUEST ==")[1]
-    assert f"THE TEXT TO EDIT; {LENGTHS}; and REQUEST." in prompt.split("== MARKET RULES")[0]
+    assert f"{AGAIN}; {LENGTHS}; and REQUEST." in prompt.split("== MARKET RULES")[0]
     one = _prompt()  # the current instructions are one line: no lengths section, and the map and request say none
-    assert LENGTHS not in one and "listed just above" not in one and "THE TEXT TO EDIT; and REQUEST." in one
+    assert LENGTHS not in one and "listed just above" not in one and f"{AGAIN}; and REQUEST." in one
     from learning.writer_check import question_messages
     asked = question_messages(messages("R", two, 1, PLAYED, role="manager"), ["How many?"])[0]["content"]
     assert LENGTHS not in asked and "; and QUESTIONS. In the rules" in asked
@@ -467,9 +467,11 @@ def test_each_episode_heading_names_its_versions_part():
     assert version_role(V0, 0, 0) == "the starting version, not tested yet"
     assert "CONTRACTS IN THE EPISODES BELOW" not in text
 
-def test_the_diff_key_says_what_it_ignores_and_the_notes_what_the_digests_cannot_show():
+def test_the_other_version_is_shown_in_full_and_the_notes_say_what_the_digests_cannot_show():
     from learning.writer import diff_text, messages
-    assert "blank lines and spaces at the ends of lines are left out" in _prompt().split("== THE OTHER VERSION")[1]
+    other = _prompt().split("== THE OTHER VERSION")[1].split("== HOW VERSIONS")[0]
+    assert "shown in full, as written" in other and "diff" not in other and '"+ "' not in other
+    # the writer's record still sets the revision's diff beside its rationale (loop.py)
     assert diff_text("A\n\nB", "A\nB  ") == "(the same text as the current instructions, blank lines and spaces at line " \
                                             "ends aside)"
     manager = _prompt().split("== NOTES ON READING")[1].split("== EPISODE 1")[0]
@@ -526,9 +528,10 @@ def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_co
             f"empty, at most {CAP} characters counted as the request says") in opening
     assert "then your rationale between <rationale> and </rationale>. Reply" in opening and "short" not in opening
     request = text.split("== REQUEST ==")[1]
-    assert (f'repeated above in the section "YOUR FIRM\'S CURRENT INSTRUCTIONS, AGAIN: THE TEXT TO EDIT" (17 characters, '
-            f'{CAP - 17} under the limit): ') in request
-    assert "you may keep them as they are, change any number of lines, or replace all of them" in request
+    assert (f'Write your firm\'s revised instructions in full. The current instructions, repeated above in the '
+            f'section "YOUR FIRM\'S CURRENT INSTRUCTIONS, AGAIN", are 17 characters long, {CAP - 17} under the '
+            f'limit. ') in request
+    assert "copy each line" not in request and "Edit the" not in request and "verbatim" not in request
     assert f"must be at most {CAP} characters long" in request and "under" not in request.replace("under the limit", "")
     assert "line breaks and tabs included" in request and "replaced by \"another participant\"" in request
     assert "A reply without the instruction tags" in request and "has no challenger in the next generation" in request
@@ -589,9 +592,9 @@ def test_the_opening_lists_every_section_by_its_heading_in_order():
         assert f"EPISODE 1 to EPISODE {len(played)}" in listed
         assert len([h for h in headings if h.startswith("EPISODE")]) == len(played)
     for need in ("not empty", f"at most {CAP} characters counted as the request says",
-                 "each line you keep copied exactly", "naming no participant", "then your rationale between",
-                 "Reply in plain text, with no tools"):
+                 "naming no participant", "then your rationale between", "Reply in plain text, with no tools"):
         assert need in opening
+    assert "copied exactly" not in opening and "TEXT TO EDIT" not in opening
 
 
 def test_the_questions_replace_the_request_in_the_map_too():
@@ -648,10 +651,10 @@ def test_a_folded_retry_numbers_the_replies_and_marks_those_not_used():
                                         "\n\n== YOUR REPLY 2 ==\nB\n\nNow answer this.")
 
 
-def test_the_process_says_an_old_version_is_tested_again_and_how_lines_are_compared():
+def test_the_process_says_an_old_version_is_tested_again():
     process = _prompt().split("== HOW VERSIONS ARE TESTED ==")[1].split("== THE LATEST TEST")[0]
     assert "the same as an earlier version's are a new challenger like any other: tested again" in process
-    assert "a line counts as changed if any character in it changed" in process
+    assert "a line counts as changed" not in process  # no diff in the prompt: the other version is shown in full
 
 
 def test_the_tests_say_why_a_generation_had_no_challenger():

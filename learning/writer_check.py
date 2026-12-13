@@ -102,7 +102,7 @@ def truth(ep, pid, kind):
 def question_messages(base, asked):
     """The writer's prompt with the request replaced by numbered questions (the opening's pointer to the request
     names the questions instead)."""
-    head = base[0]["content"].split(f"== {AGAIN} ==")[0]  # the questions follow the digests, not the text to edit
+    head = base[0]["content"].split(f"== {AGAIN} ==")[0]  # the questions follow the digests, not the current instructions again
     pointer = 'Your specific task is at the end, under "REQUEST".'
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request: update question_messages")

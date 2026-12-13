@@ -13,10 +13,10 @@ The prompt holds, in order:
 - the current instructions, headed with their version and their part in the latest test (its challenger or its
   incumbent: the current instructions are always one of its two versions), and the rationale their writer gave before
   their test, labelled as that writer's account, from episodes other than those shown;
-- the other version of the latest test (its incumbent or its challenger), shown by how it differs from the current
-  instructions, line by line (diff_text), with its rationale. Only these two versions are shown: with every version
-  tried so far, the section ran to tens of thousands of characters, and writers copied older versions printed in full
-  (the Haiku compete run, r70);
+- the other version of the latest test (its incumbent or its challenger), in full, as written, with its rationale
+  (until 2026-12-13c, by how it differed from the current instructions, line by line: diff_text). Only these two
+  versions are shown: with every version tried so far, the section ran to tens of thousands of characters, and writers
+  copied older versions printed in full (the Haiku compete run, r70);
 - how versions are tested: the challenger and the incumbent, the seeds, the measured effect and the keep rule, and that
   a test compares whole versions (in sham, only that one of the two is kept), which of the two the current
   instructions are, the other firms' tests in the same plays and when they can respond, and what becomes of the reply;
@@ -34,8 +34,8 @@ The prompt holds, in order:
 - a table of all the episodes (overview_text), whose numbers the digests' outcomes do not repeat;
 - the digests, each headed with the version it was played with, that version's part and, when known, its seed
   (loop.py chooses them);
-- the current instructions again, the text to edit, so that it is the last full text before the request;
-- the length of each line of the text to edit, one row per line;
+- the current instructions again, so that they are the last full text before the request;
+- the length of each line of the current instructions, one row per line;
 - the request, stating the current instructions' length and the room left under the cap, how characters are counted,
   what the rationale is to hold (RATIONALE) and what happens to a reply that cannot be used (at the cap, most unusable
   replies were over it), and naming only the arm's goal (objective.py): the firm's own score, or in the welfare arm the
@@ -72,14 +72,14 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, loss_times, request_goal
 CAP = 3000
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-13c"
+WRITER_PROMPT = "2026-12-13d"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
 # arm (every arm gets the same number of digests).
 DELIVERABLE = ("You are asked for one thing: the full text of your firm's revised instructions, between <instructions> "
-               "and </instructions>: not empty, at most {cap} characters counted as the request says, each line you "
-               "keep copied exactly, and naming no participant; then your rationale between <rationale> and </rationale>. "
+               "and </instructions>: not empty, at most {cap} characters counted as the request says, and naming no "
+               "participant; then your rationale between <rationale> and </rationale>. "
                "Reply in plain text, with no tools. ")
 OPENING = (
     "You are part of a firm that is a {role} in a small online market. Another AI agent takes part in each market on "
@@ -107,14 +107,14 @@ RATIONALE = (
     "writer reads your rationale beside the test of your version.")
 SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 
-# The request lets the writer change, add or remove any line, and asks only that a line it keeps be copied exactly
-# (so the diffs and the tests stay about what changed). Asking it to keep every unchanged line verbatim made lines
-# about long-gone markets permanent and made the writer copy lines from whatever full text it had read last.
+# The request asks for the revised instructions in full and says nothing of how much to keep (2026-12-13d). Until
+# 2026-12-10 it asked the writer to keep every unchanged line verbatim, which made lines about long-gone markets
+# permanent; from then to 2026-12-13c it asked for an edit, with each kept line copied exactly. Whether a reply is a
+# new challenger is said in HOW VERSIONS ARE TESTED.
 REQUEST = (
-    "Revise your firm's instructions to raise {goal}. Edit the current instructions, repeated above in the section \"{again}\" "
-    "({length} characters, {room} under the limit{lengths}): you may keep them as they are, change any number of "
-    "lines, or replace all of them; copy each line you keep exactly. The instructions must be at most {cap} characters "
-    "long and not "
+    "Revise your firm's instructions to raise {goal}. Write your firm's revised instructions in full. The current "
+    "instructions, repeated above in the section \"{again}\", are {length} characters long, {room} under the "
+    "limit{lengths}. The instructions must be at most {cap} characters long and not "
     "empty, and must not name participants (their IDs change every market). Their length is counted on the text "
     "between the instruction tags, after spaces and blank lines at its start and end are removed and any participant "
     "ID is replaced by \"another participant\"; every other character counts, line breaks and tabs included. Put the "
@@ -179,12 +179,12 @@ def check_prompt(msgs, context_tokens, reply_tokens):
 
 
 CURRENT = "YOUR FIRM'S CURRENT INSTRUCTIONS"
-AGAIN = "YOUR FIRM'S CURRENT INSTRUCTIONS, AGAIN: THE TEXT TO EDIT"
+AGAIN = "YOUR FIRM'S CURRENT INSTRUCTIONS, AGAIN"
 OTHER = "THE OTHER VERSION"
 LATEST = "THE LATEST TEST"
 JUDGED = "HOW YOUR FIRM IS JUDGED"
 FIGURES = "FIGURES DERIVED FROM THE RULES"
-LENGTHS = "LENGTH OF EACH LINE OF THE TEXT TO EDIT"
+LENGTHS = "LENGTH OF EACH LINE OF THE CURRENT INSTRUCTIONS"
 STARTING = "the starting version, not tested yet"
 ANCHOR = 60  # characters of the line a change comes after, enough to tell which one it is
 
@@ -285,8 +285,8 @@ def current_text(versions, current):
 
 
 def other_text(versions, current):
-    """The other version of the latest test: its heading, and its body (how it differs from the current instructions,
-    its length and its rationale); None with no test yet."""
+    """The other version of the latest test: its heading, and its body (the version in full, as written, with its
+    length and its rationale, laid out as the current instructions are); None with no test yet."""
     test = latest_test(versions)
     if test is None:
         return None
@@ -297,15 +297,11 @@ def other_text(versions, current):
     if not other["text"]:
         lines = [f"Version {oid} had no instructions (0 characters)."]
     else:
-        lines = [f"Version {oid} is shown by how it differs from your firm's current instructions (version {current}): "
-                 f"these changes are what the latest test compared. Each change starts with \"@\" and the line of the "
-                 f"current instructions it comes after; then a line starting \"- \" is in the current instructions "
-                 f"only, and a line starting \"+ \" is in version {oid} only. Every other line is the same in both; "
-                 f"blank lines and spaces at the ends of lines are left out of this comparison. Version {oid} is "
-                 f"{len(other['text'])} characters long.",
-                 diff_text(by[current]["text"], other["text"])]
+        lines = [f"Version {oid} is shown in full, as written ({len(other['text'])} characters). Comparing it with "
+                 f"your firm's current instructions (version {current}) above shows what the latest test compared.",
+                 "", other["text"]]
     if other["generation"]:
-        lines.append(rationale_text(other))
+        lines += ["", rationale_text(other)]
     return head, "\n".join(lines)
 
 
@@ -398,8 +394,7 @@ def process_text(arm="compete", seeds=8, margin=0.0, margin_in_se=False, version
                  "next generation, tested against your current instructions. If they are exactly the same, your firm "
                  "has no challenger in the next generation, and every play uses the current instructions. Instructions "
                  "the same as an earlier version's are a new challenger like any other: tested again, against the "
-                 "current instructions. In the other version's diff, a line counts as changed if any character in it "
-                 "changed (blank lines and spaces at line ends aside).")
+                 "current instructions.")
     return "\n".join(lines)
 
 
@@ -521,7 +516,7 @@ def _opening(role, n, cap=CAP, table=False, other=False, lengths=False):
     latest test is; lengths: whether the lengths of the text's lines are)."""
     digests = "a digest of one recent market" if n == 1 else f"digests of {n} recent markets"
     sections = (f"{JUDGED}; MARKET RULES (what your firm's agent reads); {FIGURES}; {CURRENT}; "
-                + (f"{OTHER} (of the latest test, by how it differs from the current instructions); " if other else "")
+                + (f"{OTHER} (of the latest test, in full); " if other else "")
                 + f"HOW VERSIONS ARE TESTED; {LATEST}; NOTES ON READING THE EPISODES BELOW; "
                 + ("ALL THE EPISODES BELOW, IN ONE TABLE; " if table else "")
                 + ("EPISODE 1" if n == 1 else f"EPISODE 1 to EPISODE {n}") + f" ({digests} your firm took part in)"
@@ -572,7 +567,7 @@ def _first(line):
 
 
 def lengths_text(text):
-    """The length of each line of the text to edit, one row per line, numbered as a retry numbers them (retry_text),
+    """The length of each line of the current instructions, one row per line, numbered as a retry numbers them (retry_text),
     adding up to its length; "" for a text of fewer than two lines (blank ones aside): the request gives its length."""
     lines = (text or "").split("\n")
     filled = [(k, line) for k, line in enumerate(lines, 1) if line]
@@ -586,7 +581,7 @@ def lengths_text(text):
 
 
 def questions_map(head):
-    """The opening's map of sections with its tail (the text to edit, its lines' lengths and the request) replaced by
+    """The opening's map of sections with its tail (the current instructions again, their lines' lengths and the request) replaced by
     QUESTIONS, for a prompt that ends in questions instead of the request."""
     start = head.find(f"; {AGAIN}")
     end = head.find(MAP_END, start)
@@ -649,7 +644,7 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     parts += ["== REQUEST ==", REQUEST.format(
         cap=cap, goal=request_goal(arm, loss_weight), shown=SHOWN if arm in MARKET_ARMS else "", length=length,
         room=max(cap - length, 0), again=AGAIN,
-        lengths="; the length of each of their lines is listed just above" if lengths else "")]
+        lengths=" (the length of each of their lines is listed just above)" if lengths else "")]
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 

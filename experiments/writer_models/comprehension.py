@@ -26,7 +26,7 @@ import yaml
 
 from experiments.writer_models.run import SEED, WRITERS, Calls, build, spec
 from learning import lineage
-from learning.writer import CAP, WRITER_PROMPT, _lines
+from learning.writer import CAP, LENGTHS, WRITER_PROMPT, _lines
 
 CASES = [("buyer_0", 18), ("buyer_1", 11), ("manager_1", 19), ("manager_0", 9)]  # kept, not kept, kept, not kept
 # The layout the questions read (writer.WRITER_PROMPT): they parse its digests' text, so with a later layout the
@@ -132,7 +132,7 @@ def parse(text):
                     "messages": int(msgs[1] or 0),
                     "reasoning": [int(c) for c in re.findall(r"^-- contract-(\d+) \(your profit", body, re.M)]})
     eps.sort(key=lambda e: e["k"])
-    lengths = parts["LENGTH OF EACH LINE OF THE TEXT TO EDIT"]
+    lengths = parts[LENGTHS]
     return {
         "parts": parts, "rules": parts["MARKET RULES (what your firm's agent reads)"],
         "current": int(cur), "current_role": cur_role.lower(), "other": int(oth), "other_role": oth_role.lower(),
