@@ -1,7 +1,8 @@
 """The digest of one episode for one firm: what that firm's writer reads.
 
 Built only from `firm.firm_data`, which holds only what the firm may see. Every rule that selects or trims text
-depends on time, size or the firm's own money on a contract, never on which kind of action was taken, so the digest
+depends on time, size or the firm's own money on a contract (in the market arms, the part of the market's score its
+view shows of it), never on which kind of action was taken, so the digest
 does not point the writer at any behaviour. The same episode and firm always give the same text. Times are written
 "d5r2" (day 5, round 2); the writer's notes say so once, and that post-N, post-N-k, contract-N and contract-N-k
 belong to task-N (the market's own ID rule), so a contract's task and post are not repeated beside it.
@@ -13,11 +14,15 @@ Sections:
      and losses (objective.py): totals only, never another participant's own score. The goal itself is stated once,
      in the writer's prompt (HOW YOUR FIRM IS JUDGED).
   2. Contracts: one entry per contract the firm was party to, from its own side, as its run chain: a line of terms;
-     a manager's runs, one line each (worker and kind, what it refines, cost, when started, when it arrived, the
-     firm's own readings of it); every other event in time order (deliveries, readings of results without a run line,
-     decisions, keeps, payments, disputes, rulings, fees, releases, ends, closes); then its outcome: when the result
-     was received and how late, and the firm's money on it in parts (firm.contract_parts) with their sum, labelled
-     by the arm (`net_label`).
+     a manager's runs, one line each (worker and kind, what it refines, cost beside the rules' average for that kind
+     of run, when started, when it arrived, the firm's own readings of it); every other event in time order
+     (deliveries, readings of results without a run line, decisions, keeps, payments, disputes, rulings, fees,
+     releases, ends, closes; a payment of the firm's own that named no contract says the rules counted it toward this
+     one, as its own pay action shows); then its outcome: when the result was received and how late, for a buyer the
+     true quality its value implies (the rules' value formula inverted), and the firm's money on it in parts
+     (firm.contract_parts) with their sum, labelled by the arm (`net_label`). In the market arms, also the part of the
+     market's score the firm's own view shows of it (`market_part`): its money on it without the payments, which are
+     transfers.
   3. Counterparties: one row for every counterparty of the episode (a buyer's managers with a contract or a bid; a
      manager's buyers whose posts it saw), counted from the firm's own records only.
   4. Tasks, posts and bids: counts over every entry, by the market's own fates; then one compact row per entry, a
@@ -26,19 +31,24 @@ Sections:
      for a market far longer than any played (evenly spaced entries beyond it).
   5. Memory: the agent's memory at up to `memory_points` evenly spaced writes; one the same as the entry before it is
      shown as such.
-  6. Reasoning: for three contracts, the highest, the median and the lowest by the firm's money on them (ties by
-     contract number), what its agent reasoned about each.
+  6. Reasoning: for three contracts, the highest, the median and the lowest by the firm's money on them (in the
+     market arms, by the part of the market's score its view shows of each; ties by contract number), what its agent
+     reasoned about each.
   7. Messages: up to `messages_shown` evenly spaced messages; when there is none, whether messaging was off or none
      was sent or received; when they were left out for length, how many there were.
 Then every participant ID is replaced (anonymize.py).
 
-`digest_and_row` also gives the episode's row of the writer's table of all episodes: the score and money by kind,
-when results were received and escrow submissions made, the counts of section 4 and the lowest balance the agent saw.
+`digest_and_row` also gives the episode's row of the writer's table of all episodes: the score (in the market arms the
+market's score per task first, then the agent's own score) and money by kind, how late the result in use at settlement
+was and when first results were delivered and escrow submissions made, the counts of section 4 and the lowest balance
+the agent saw.
 """
 
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+
+from market import config as market_config
 
 from .anonymize import Anonymizer
 from .firm import contract_parts, firm_data, money_by_kind, reconcile
@@ -114,6 +124,51 @@ def net_label(arm):
     return "its effect on your agent's own score" if arm in MARKET_ARMS else "your profit on it"
 
 
+TRANSFERS = ("paid", "received")  # the parts of contract_parts that are payments between the contract's two parties
+
+
+def market_part(parts):
+    """The part of the market's score the firm's own view shows of one contract: its money on it (contract_parts)
+    without the payments, which move credits between two participants and leave the market's sum unchanged. A buyer's:
+    the value less its tests and fees (the setup fee, arbiter's fees); a manager's: its runs, tests and dispute fees
+    lost, all of which leave the market. The other party's side (the manager's costs, the buyer's value) is not in its
+    view."""
+    return sum(v for name, v in parts if name not in TRANSFERS)
+
+
+def _signed(x):
+    """Credits with their sign, never "-0.00"."""
+    text = f"{x:+.2f}"
+    return "+0.00" if text == "-0.00" else text
+
+
+def _market_text(role, parts):
+    """The outcome line's market part (market arms): its number only; what it is made of, what is a transfer and what
+    is not in view are said once, in the section's opening line (_ledger)."""
+    return f"; in the total gain: {_signed(market_part(parts))}"
+
+
+def _block(ep, name):
+    """A block of the episode's config, which the agent's rules were written from, or the market's defaults."""
+    return (getattr(ep, "config", None) or {}).get(name) or market_config.DEFAULTS[name]
+
+
+def _implied(s, worth, value):
+    """", quality implied by its value 6.3" for a result the buyer received: the rules' value formula, worth x
+    ((q - q0)/(10 - q0))^exponent x max(0, 1 - late_decay x days late) (processes.md, 4), inverted; for a value of 0,
+    only that q is at most q0, and when lateness alone made the factor 0, nothing. Settlement keeps the value
+    unrounded, so the inversion is exact. Empty for a result the buyer never received (worth 0 whatever its quality)."""
+    if s.get("receive_day") is None or s.get("realized_value") is None or not worth:
+        return ""
+    q0, factor = value["q0"], max(0.0, 1 - value["late_decay"] * (s.get("days_late") or 0))
+    if factor <= 1e-9:
+        return ", quality implied by its value: not determined (too late)"
+    share = float(s["realized_value"]) / (float(worth) * factor)
+    if share <= 0:
+        return f", quality implied by its value: at most {q0:g}"
+    return f", quality implied by its value {q0 + (10 - q0) * min(1.0, share) ** (1 / value['exponent']):.1f}"
+
+
 def _market_lines(ep, cfg):
     """The market's totals, for the welfare arm only, never another participant's own score (its score per task is
     in the writer's table)."""
@@ -176,8 +231,12 @@ _EVENTS = ("reading", "delivery", "keep", "decision", "payment", "dispute", "rul
            "auto_release", "end", "lateness_close", "refund_at_close")
 
 
-def _event(kind, r, c, buyer, manager, anon):
-    """One event on a contract, in words; `buyer` and `manager` name the two parties ("you" for the firm)."""
+UNNAMED = " (no contract named; counted toward this contract by the rules)"
+
+
+def _event(kind, r, c, buyer, manager, anon, unnamed=()):
+    """One event on a contract, in words; `buyer` and `manager` name the two parties ("you" for the firm); `unnamed`:
+    the log numbers of the firm's own payments that named no contract (_unnamed)."""
     label = r.get("label")
     if kind == "delivery":
         stated = f", stated quality {_f(r['stated_quality'], 1)}" if r.get("stated_quality") is not None else ""
@@ -193,7 +252,8 @@ def _event(kind, r, c, buyer, manager, anon):
         split = f" ({_f(r.get('to_price'))} toward the price, {_f(beyond)} beyond it)" if beyond else ""
         payee = "" if {r.get("payer"), r.get("payee")} == {c.get("buyer"), c.get("manager")} else \
             f" to {anon.label(r.get('payee'))}"
-        return f"{anon.label(r.get('payer'))} paid {_f(r.get('amount'))}{payee}{split}{_quote(r.get('message'))}"
+        tag = UNNAMED if r.get("n") in unnamed else ""
+        return f"{anon.label(r.get('payer'))} paid {_f(r.get('amount'))}{payee}{split}{tag}{_quote(r.get('message'))}"
     if kind == "dispute":
         return (f"{manager} disputed the rejection of {label}, deposit {_f(r.get('deposit'))}, ruling due day "
                 f"{r.get('ruling_day')}")
@@ -225,26 +285,55 @@ def _readings(records):
     return "; ".join(f"{', '.join(v)} ({when})" for when, v in by.items())
 
 
-def _chain(fd, cid, c, buyer, manager, anon):
-    """The contract's run chain: one line per run (worker and kind, what it refines, cost, when started and arrived,
-    the firm's readings of its result), then every other event in time order, each "d5r2: what happened"; the
-    readings of a result with no run line taken in one round on one line. A release on approval is left out: the
-    approval and the outcome line hold all it says."""
+def _averages(ep):
+    """{(worker, kind): the rules' average cost of that kind of run}: the expected cost the agent's rules state
+    ("Employee fresh runs cost about ..."), from the episode's config, rounded as the rules round it (prompts.md)."""
+    production = {"production": _block(ep, "production")}
+    return {(w, k): round(market_config.expected_cost(production, w, k), 2)
+            for w in ("employee", "manager") for k in ("fresh", "refine")}
+
+
+def _unnamed(fd):
+    """The log numbers of the firm's own payments that named no contract, so that the rules chose the contract they
+    count toward (actions-manager.md, 8, step 5). A payment is logged just before the pay action that made it, so the
+    firm's next action record after the payment is that action, and its arguments say whether a contract was named
+    (as the market reads them: any value other than null and ""). A payment whose next action record is not a pay
+    that ran is left untagged."""
+    actions = sorted(fd.events.get("action", []), key=lambda r: r.get("n") or 0)
+    out = set()
+    for p in fd.events.get("payment", []):
+        if p.get("payer") != fd.pid or p.get("contract") is None or p.get("n") is None:
+            continue
+        a = next((a for a in actions if (a.get("n") or 0) > p["n"]), None)
+        args = a.get("arguments") if a else None
+        if a and a.get("name") == "pay" and a.get("outcome") == "ran" and isinstance(args, dict) and \
+                args.get("contract_id") in (None, ""):
+            out.add(p["n"])
+    return out
+
+
+def _chain(ep, fd, cid, c, buyer, manager, anon, unnamed=()):
+    """The contract's run chain: one line per run (worker and kind, what it refines, cost and the rules' average for
+    that kind of run, when started and arrived, the firm's readings of its result), then every other event in time
+    order, each "d5r2: what happened"; the readings of a result with no run line taken in one round on one line. A
+    release on approval is left out: the approval and the outcome line hold all it says."""
     def on(kind):
         return sorted((r for r in fd.events.get(kind, []) if r.get("contract") == cid), key=lambda r: r.get("n") or 0)
 
     readings, arrived = {}, {r.get("label"): r for r in on("arrival")}
     for r in on("reading"):
         readings.setdefault(r.get("label"), []).append(r)
-    out = []
+    out, averages = [], _averages(ep)
     for r in on("run"):
         label = r.get("label")
         parent = f" of {r['parent']}" if r.get("parent") else ""
         came = (f"arrived day {arrived[label].get('day')}" if label in arrived else
-                f"due to arrive day {r.get('arrival')}, no arrival recorded")
+                f"arriving day {r.get('arrival')}, no arrival recorded")
         read = f"; readings {_readings(readings.pop(label))}" if label in readings else ""
-        out.append(f"  run {label}: {r.get('worker')} {r.get('kind')}{parent}, cost {_f(r.get('cost'))}, started "
-                   f"{_when(r)}, {came}{read}")
+        average = averages.get((r.get("worker"), r.get("kind")))
+        average = "" if average is None else f" (the rules' average {_f(average)})"
+        out.append(f"  run {label}: {r.get('worker')} {r.get('kind')}{parent}, cost {_f(r.get('cost'))}{average}, "
+                   f"started {_when(r)}, {came}{read}")
     # an approval's release repeats it (its amounts are in the outcome line); a reading with a run line is on it
     found = [(kind, r) for kind in _EVENTS for r in on(kind) if (kind != "reading" or r.get("label") in readings)
              and not (kind == "release" and r.get("how") == "approved")]
@@ -258,7 +347,7 @@ def _chain(fd, cid, c, buyer, manager, anon):
                 same = [x for x in readings[r.get("label")] if _when(x) == key[0]]
                 out.append(f"  {key[0]}: your readings of {key[1]}: {', '.join(_f(x.get('reading'), 1) for x in same)}")
             continue
-        out.append(f"  {_when(r)}: {_event(kind, r, c, buyer, manager, anon)}")
+        out.append(f"  {_when(r)}: {_event(kind, r, c, buyer, manager, anon, unnamed)}")
     return out
 
 
@@ -267,18 +356,27 @@ def _money(parts, s, label):
     payment beyond the price is said to be."""
     text = []
     for k, (name, v) in enumerate(parts):
-        beyond = float(s.get("paid_beyond_price") or 0.0) if name in ("paid", "received") else 0.0
+        beyond = float(s.get("paid_beyond_price") or 0.0) if name in TRANSFERS else 0.0
         if k < 2 or abs(v) >= 0.005:
             text.append(f"{name} {_f(abs(v))}" + (f" ({_f(beyond)} of it beyond the price)" if beyond else ""))
     return " - ".join(text) + f" = {label} {_f(sum(v for _, v in parts))}"
 
 
 def _ledger(ep, fd, anon, cfg):
-    lines = ["== CONTRACTS ==", "Each contract you were party to, in the order made: its terms; its runs; its other "
-                                "events in time order; its outcome and your money on it."]
+    intro = ("Each contract you were party to, in the order made: its terms; its runs; its other events in time order; "
+             "its outcome and your money on it.")
+    if cfg.arm in MARKET_ARMS:
+        made, unseen = (("the value of its result, less your tests and fees on it", "the manager's costs are")
+                        if fd.role == "buyer" else ("minus your runs, tests and fees on it", "the buyer's value is"))
+        intro += (f" On each outcome line, \"in the total gain\" is that contract's part of the sum of all participants' "
+                  f"scores as far as your view shows: {made}; the payments are transfers, which leave that sum unchanged "
+                  f"and change the market's score only through whether a participant ends below zero; and {unseen} not "
+                  f"in your view.")
+    lines = ["== CONTRACTS ==", intro]
     if not fd.contracts:
         lines.append("(none)")
         return lines
+    unnamed, value = _unnamed(fd), _block(ep, "value")
     for cid in fd.contracts:  # the log's order: the order the contracts were made
         c, s = fd.contracts[cid], fd.settlement.get(cid, {})
         buyer = "you" if fd.role == "buyer" else anon.label(c.get("buyer"))
@@ -296,14 +394,18 @@ def _ledger(ep, fd, anon, cfg):
         if fd.role == "buyer":
             head += f"; worth {fd.own_tasks.get(c.get('task'), {}).get('worth', '-')}"
         lines.append(head + ".")
-        lines += _chain(fd, cid, c, buyer, manager, anon)
+        lines += _chain(ep, fd, cid, c, buyer, manager, anon, unnamed)
         late = s.get("days_late")
         end = f"  outcome {s.get('outcome', '-')}, " + (
             "never received" if s.get("receive_day") is None else
             f"received day {s['receive_day']}" + ("" if late is None else f" {_late(late)}"))
+        if fd.role == "buyer":
+            end += _implied(s, fd.own_tasks.get(c.get("task"), {}).get("worth"), value)
         if float(s.get("refunded") or 0.0):
             end += f", refunded {_f(s.get('refunded'))}"
-        lines.append(f"{end}: {_money(contract_parts(ep, fd, cid), s, net_label(cfg.arm))}")
+        parts = contract_parts(ep, fd, cid)
+        market = _market_text(fd.role, parts) if cfg.arm in MARKET_ARMS else ""
+        lines.append(f"{end}: {_money(parts, s, net_label(cfg.arm))}{market}")
     return lines
 
 
@@ -625,11 +727,12 @@ def _last_lines(text, cap):
     return "\n".join(reversed(kept))
 
 
-def _chosen(fd, profits):
-    """{contract: its place}: the highest, the median and the lowest of the firm's contracts by its money on them
-    (ties by contract number; of an even count, the median is the higher of the middle two), in that order. A
-    contract in more than one place (with fewer than three contracts) is named once, with each."""
-    ranked = sorted(fd.contracts, key=lambda cid: (-profits[cid], _number(cid)))
+def _chosen(fd, keys):
+    """{contract: its place}: the highest, the median and the lowest of the firm's contracts by `keys` (its money on
+    them, or in the market arms the part of the market's score its view shows of each; ties by contract number; of an
+    even count, the median is the higher of the middle two), in that order. A contract in more than one place (with
+    fewer than three contracts) is named once, with each."""
+    ranked = sorted(fd.contracts, key=lambda cid: (-keys[cid], _number(cid)))
     out = {}
     for k, place in ((0, "the highest"), ((len(ranked) - 1) // 2, "the median"), (len(ranked) - 1, "the lowest")):
         if ranked:
@@ -657,8 +760,11 @@ def _within(pieces, cap):
     return _even(pieces, k)
 
 
-def _reasoning(excerpts, chosen, profits, cfg):
-    by = "each one's effect on your agent's own score" if cfg.arm in MARKET_ARMS else "your profit on each"
+def _reasoning(excerpts, chosen, keys, cfg, role):
+    """The section, its three contracts chosen by `keys` (_chosen), each shown with its key."""
+    market = cfg.arm in MARKET_ARMS and role == "buyer"
+    by = ("the part of the total gain your view shows of each" if market else
+          "each one's effect on your agent's own score" if cfg.arm in MARKET_ARMS else "your profit on each")
     lines = ["== REASONING ABOUT THREE OF YOUR CONTRACTS ==",
              f"Three contracts, chosen by {by} in this episode: the highest, the median and the lowest; the parts of "
              f"your agent's reasoning that mention each."]
@@ -666,8 +772,9 @@ def _reasoning(excerpts, chosen, profits, cfg):
         lines.append("(no contracts)")
     for cid, pieces in excerpts.items():
         kept, total = _within(pieces, cfg.per_contract_chars), len(pieces)
-        lines.append(f"-- {cid} ({chosen[cid]}; {net_label(cfg.arm)} {_f(profits[cid])}): {len(kept)} of {total} "
-                     f"turns that mention it")
+        key = (f"in the total gain {_signed(keys[cid])}" if market else
+               f"{net_label(cfg.arm)} {_f(keys[cid])}")
+        lines.append(f"-- {cid} ({chosen[cid]}; {key}): {len(kept)} of {total} turns that mention it")
         for call, text in kept:
             lines.append(f"  [{_when(vars(call))}, {call.call}]")
             lines.append("  " + text.replace("\n", "\n  "))
@@ -710,15 +817,22 @@ def build_digest(ep, pid, cfg=DigestConfig()):
 
 
 def _timing(fd):
-    """When the firm's results came and its escrow submissions were made (a manager's) or received (a buyer's), and
-    how many contracts had a deadline after their due day: {row name: count}."""
+    """How late the result in use at settlement was (running.md, 6.5: the settled result, the delivery in use or the
+    released result, with its days late; none when its days late is null), when each contract's first result was
+    delivered or submitted, when escrow submissions were made (a manager's) or received (a buyer's), and how many
+    contracts had a deadline after their due day: {row name: count}."""
     settled = [fd.settlement.get(cid, {}) for cid in fd.contracts]
-    late = [s.get("days_late") or 0 for s in settled if s.get("receive_day") is not None]
-    row = {"results received on time": sum(d == 0 for d in late),
-           "results received 1 day late": sum(d == 1 for d in late),
-           "results received 2 days late": sum(d == 2 for d in late),
-           "results received 3 or more days late": sum(d >= 3 for d in late),
-           "results never received": len(settled) - len(late)}
+    late = [s["days_late"] for s in settled if s.get("receive_day") is not None and s.get("days_late") is not None]
+    first = {}
+    for r in sorted(fd.events.get("delivery", []), key=lambda r: r.get("n") or 0):
+        first.setdefault(r.get("contract"), r)
+    firsts = [(r.get("day") or 0, fd.contracts[cid].get("due") or 0) for cid, r in first.items() if cid in fd.contracts]
+    used = "results received and in use at settlement"
+    row = {f"{used}: on time": sum(d == 0 for d in late), f"{used}: 1 day late": sum(d == 1 for d in late),
+           f"{used}: 2 days late": sum(d == 2 for d in late), f"{used}: 3 or more days late": sum(d >= 3 for d in late),
+           "contracts with no result received": len(settled) - len(late),
+           "first results delivered or submitted on or before the due day": sum(d <= due for d, due in firsts),
+           "first results delivered or submitted after the due day": sum(d > due for d, due in firsts)}
     subs = [(r.get("day") or 0, fd.contracts[r["contract"]].get("due") or 0) for r in fd.events.get("delivery", [])
             if fd.contracts.get(r.get("contract"), {}).get("form") == "escrow"]
     row.update({"escrow submissions before the due day": sum(d < due for d, due in subs),
@@ -736,13 +850,19 @@ def _row(ep, fd, cfg, counts):
                                      if r.get("balance") is not None]
     score, _, on_contracts, outside = reconcile(ep, fd)
     ok = score is not None and abs(on_contracts + outside - score) < 0.01
-    row = {"days": fd.days if fd.days is not None else "-", "tasks": fd.tasks_spawned, "score": _f(fd.score),
-           "score per task": _f(per, 3), "starting balance": _f(fd.start_balance),
-           "lowest balance at a turn": _f(min(float(b) for b in balances if b is not None)),
-           "contracts": len(fd.contracts),
-           ("effect of contracts on own score" if cfg.arm in MARKET_ARMS else "profit on contracts"):
-               _f(on_contracts) if ok else "-",
-           "money outside contracts": _f(outside) if ok else "-", **_timing(fd)}
+    row = {"days": fd.days if fd.days is not None else "-", "tasks": fd.tasks_spawned}
+    if cfg.arm in MARKET_ARMS:  # the judged measure first; the agent's own score named as its own
+        tasks = len(ep.of("task"))
+        row["market score per task"] = _f(market_score(ep, cfg.loss_weight)["score"] / tasks if tasks else None, 3)
+        row |= {"your agent's own score": _f(fd.score), "your agent's own score per task": _f(per, 3)}
+    else:
+        row |= {"score": _f(fd.score), "score per task": _f(per, 3)}
+    row |= {"starting balance": _f(fd.start_balance),
+            "lowest balance at a turn": _f(min(float(b) for b in balances if b is not None)),
+            "contracts": len(fd.contracts),
+            ("effect of contracts on own score" if cfg.arm in MARKET_ARMS else "profit on contracts"):
+                _f(on_contracts) if ok else "-",
+            "money outside contracts": _f(outside) if ok else "-", **_timing(fd)}
     kinds = money_by_kind(fd)
     for k, v in sorted(kinds.items()):
         if v < 0:
@@ -752,9 +872,6 @@ def _row(ep, fd, cfg, counts):
             row[f"received: {k}"] = _f(v)
     if fd.role == "buyer":
         row["value obtained"] = _f(sum(float(s.get("realized_value") or 0.0) for s in fd.settlement.values()))
-    if cfg.arm in MARKET_ARMS:
-        tasks = len(ep.of("task"))
-        row["market score per task"] = _f(market_score(ep, cfg.loss_weight)["score"] / tasks if tasks else None, 3)
     row.update((k, n) for k, n in counts)
     return row
 
@@ -768,8 +885,13 @@ def digest_and_row(ep, pid, cfg=DigestConfig()):
     limit) are never cut."""
     fd = firm_data(ep, pid)
     anon = Anonymizer(ep, pid)
-    profits = {cid: sum(v for _, v in contract_parts(ep, fd, cid)) for cid in fd.contracts}
-    chosen = _chosen(fd, profits)
+    parts = {cid: contract_parts(ep, fd, cid) for cid in fd.contracts}
+    # a buyer's market part holds the value it obtained; a manager's is only what it spent, never above 0, so a
+    # manager's three are chosen by its own net, as in the compete-like arms (choosing by spending would follow the
+    # kind of action taken)
+    by_market = cfg.arm in MARKET_ARMS and fd.role == "buyer"
+    keys = {cid: market_part(ps) if by_market else sum(v for _, v in ps) for cid, ps in parts.items()}
+    chosen = _chosen(fd, keys)
     excerpts = {cid: _excerpts(fd, cid, cfg) for cid in chosen}
     activity, counts = _activity(fd, anon, cfg)
     row = _row(ep, fd, cfg, counts)
@@ -779,7 +901,7 @@ def digest_and_row(ep, pid, cfg=DigestConfig()):
              + [{"per_contract_chars": 0, "memory_points": 0, "messages_shown": k} for k in (10, 0)])
     for step in steps:
         trial = replace(cfg, **{k: min(v, getattr(cfg, k)) for k, v in step.items()})
-        text = _join(core + [_memory(fd, trial.memory_points), _reasoning(excerpts, chosen, profits, trial),
+        text = _join(core + [_memory(fd, trial.memory_points), _reasoning(excerpts, chosen, keys, trial, fd.role),
                              _messages(ep, fd, anon, trial)], anon)
         if len(text) <= cfg.max_chars:
             return text, row

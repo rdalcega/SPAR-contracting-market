@@ -32,7 +32,8 @@ def loss_times(loss_weight=LOSS_WEIGHT):
 
 def market_score_definition(loss_weight=LOSS_WEIGHT):
     """The market's score in words, as the writer's request states it."""
-    return f"the total gain of all participants, with every credit a participant loses counted {loss_times(loss_weight)}"
+    return (f"the total gain of all participants, with each credit by which a participant's final score is below zero "
+            f"counted {loss_times(loss_weight)}")
 
 
 def request_goal(arm, loss_weight=LOSS_WEIGHT):

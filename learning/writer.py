@@ -12,7 +12,7 @@ The prompt holds, in order:
   for a manager the expected result of one refinement;
 - the current instructions, headed with their version and their part in the latest test (its challenger or its
   incumbent: the current instructions are always one of its two versions), and the rationale their writer gave before
-  their test, labelled as that writer's account;
+  their test, labelled as that writer's account, from episodes other than those shown;
 - the other version of the latest test (its incumbent or its challenger), shown by how it differs from the current
   instructions, line by line (diff_text), with its rationale. Only these two versions are shown: with every version
   tried so far, the section ran to tens of thousands of characters, and writers copied older versions printed in full
@@ -26,9 +26,11 @@ The prompt holds, in order:
   generation in which the firm had no challenger. Sham's writer sees no number from any test: beside verdicts drawn by
   a coin, the effects would let it undo the coin;
 - notes on reading the digests: which versions they were played with and how they were drawn, which episodes share a
-  seed and what a seed fixes, who the other participants are and what their labels mean, what a contract's net is (its
-  profit, or in the market arms its effect on the agent's own score) and the score per task, how times and IDs are
-  written, and where the excerpts and memory entries come from;
+  seed and what a seed fixes, who the other participants are and what their labels mean (and, for a buyer, that the
+  value of a result is computed after the market and never seen by its agent), what a contract's net is (its profit,
+  or in the market arms its effect on the agent's own score), that it sums everything on the contract, so it cannot
+  show what a later decision on it did alone, and the score per task, how times and IDs are written, when a reading
+  was seen and which actions were chosen together, and where the excerpts and memory entries come from;
 - a table of all the episodes (overview_text), whose numbers the digests' outcomes do not repeat;
 - the digests, each headed with the version it was played with, that version's part and, when known, its seed
   (loop.py chooses them);
@@ -70,7 +72,7 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, loss_times, request_goal
 CAP = 3000
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-13a"
+WRITER_PROMPT = "2026-12-13b"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -90,16 +92,21 @@ OPENING = (
 # The map's end: the writer check and the probe swap it, as they put questions in place of the request.
 MAP_END = "; and REQUEST"  # the map's last entry; questions_map replaces the map's tail before it
 
-# What the rationale is asked to hold (2026-12-13a): an account the next writer reads beside the test of the version,
-# asking for observed cases and evidence either way, never for any kind of change.
+# What the rationale is asked to hold (2026-12-13a, 2026-12-13b): an account the next writer reads beside the test of
+# the version, asking how many contracts each change bears on and for evidence either way, never for any kind of
+# change. {shown}: in the market arms, the episodes show the market's score only as far as the firm's view goes.
 RATIONALE = (
-    "In the rationale, first summarise where the score your firm is judged on was gained and lost in these episodes: "
-    "the largest items either way, each with its episode, contract and amount, keeping what was observed apart from "
-    "guesses about what would have happened otherwise. Then, for each change you make (an addition, an edit or a "
-    "removal), give the observed cases that bear on it, the evidence for and against it, any calculation it rests on "
-    "with its assumptions, and what these episodes cannot show; changes may be explained together, and \"no evidence in "
-    "these episodes\" is an allowed answer. Check the whole revised text for rules that contradict each other, within a "
-    "line or between lines. The next writer reads your rationale beside the test of your version.")
+    "In the rationale, first summarise where the score your firm is judged on was gained and lost in these "
+    "episodes{shown}: the largest items either way, each with its episode, contract and amount, keeping what was "
+    "observed apart from guesses about what would have happened otherwise. Then, for each change you make (an addition, "
+    "an edit or a removal), say how many contracts in these episodes it would have applied to (for a removal, the "
+    "removed line applied to) and how they turned out; give the evidence for and against it, from these episodes or the "
+    "rules (\"none\" where there is none), any calculation it rests on with its assumptions, and what these episodes "
+    "cannot show; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. Check "
+    "the whole revised text, kept lines included, for rules that contradict each other, within a line or between lines, "
+    "and for statements of the market's rules or of numbers that differ from the rules and figures above. The next "
+    "writer reads your rationale beside the test of your version.")
+SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 
 # The request lets the writer change, add or remove any line, and asks only that a line it keeps be copied exactly
 # (so the diffs and the tests stay about what changed). Asking it to keep every unchanged line verbatim made lines
@@ -264,8 +271,9 @@ def version_part(versions, vid, current):
 
 def rationale_text(v):
     """A version's rationale, labelled as its writer's account."""
-    return (f"Rationale (by the writer of version {v['id']}, written before its test: that writer's account, not an "
-            f"observation): " + ((v.get("rationale") or "").strip() or "(none)"))
+    return (f"Rationale (by the writer of version {v['id']}, written before its test, from that generation's episodes: "
+            f"the episodes and tests it cites are not the ones shown here; that writer's account, not an observation): "
+            + ((v.get("rationale") or "").strip() or "(none)"))
 
 
 def current_text(versions, current):
@@ -438,12 +446,17 @@ def episodes_text(digests, versions, current, role, drawn=None, arm="compete"):
     unseen = ("the bids on your posts before their opening, and contracts between other firms" if role == "buyer"
               else "other managers' bids, among them the bid a buyer accepted instead of yours, and contracts between "
                    "other firms")
-    quality = ("its stated quality, any test readings, and the value it had for you, which the rules compute from "
-               "its quality, the task's worth and its lateness" if role == "buyer"
-               else "its stated quality and any test readings")
-    lines.append(f"The digests hold only what your firm's agent saw. They do not show {unseen}; the true quality of a "
-                 f"result directly (only {quality}); or the other firms' instructions, which of their versions they "
-                 f"played, or their scores.")
+    others = "or the other firms' instructions, which of their versions they played, or their scores."
+    if role == "buyer":  # the value, and the quality it implies, are computed after the market (processes.md 4)
+        lines.append(f"The digests hold what your firm's agent saw, and two things the market computed after it ended: "
+                     f"the value each result had for you and the true quality that value implies. They do not show "
+                     f"{unseen}; {others} The value a result had for you is computed by the market from the result's "
+                     f"true quality, the task's worth and its lateness, after the market ends; your firm's agent saw "
+                     f"neither the value nor the true quality during the market, only stated qualities and any test "
+                     f"readings.")
+    else:
+        lines.append(f"The digests hold only what your firm's agent saw. They do not show {unseen}; the true quality "
+                     f"of a result directly (only its stated quality and any test readings); {others}")
     if role == "buyer":
         profit = ("the value its result had for you, minus what you paid on it (toward the price and beyond it, or "
                   "released from escrow), its setup fee, any arbiter's fees and your own test readings of it")
@@ -455,12 +468,17 @@ def episodes_text(digests, versions, current, role, drawn=None, arm="compete"):
     net, own, total = (("a contract's effect on your agent's own score", "Your agent's own score",
                         "the sum of these effects") if arm in MARKET_ARMS
                        else ("your profit on a contract", "Your score", "your profit on all your contracts"))
-    lines.append(f"In each digest, {net} is {profit}. {own} is {total} plus the money outside any contract (token "
+    lines.append(f"In each digest, {net} is {profit}. {net[0].upper() + net[1:]} counts everything on it, including "
+                 f"what was spent before any later decision on it, so it does not show what a later "
+                 f"decision gained or lost on its own. {own} is {total} plus the money outside any contract (token "
                  f"charges, and payments not toward any of your contracts). {own} per task is that score divided by "
                  f"the number of {tasks}.")
-    lines.append('In the digests, a time written "d5r2" is day 5, round 2, and "t6" in the terms of a post or a bid is '
-                 'threshold 6. Post-N and post-N-k are posts of task-N, and the contract made from post-N or post-N-k is '
-                 'contract-N or contract-N-k.')
+    lines.append("In the digests, a time written \"d5r2\" is day 5, round 2, and \"t6\" in the terms of a post or a bid is "
+                 "threshold 6. A reading is shown at the time its test was taken; your agent saw it in its next turn, or "
+                 "in its correction of that turn if it got one. Your agent's actions shown at the same day and round "
+                 "were chosen together in one turn, before any of their outcomes, except those of a correction, chosen "
+                 "after the outcomes of the turn's first actions. Post-N and post-N-k are posts of task-N, and the "
+                 "contract made from post-N or post-N-k is contract-N or contract-N-k.")
     cfg = DigestConfig()
     lines.append(f"The reasoning excerpts are your agent's own words: the lines of its reasoning (or of its reply, when "
                  f"it gave no reasoning) that name the contract, its task, its post or its results and read as "
@@ -630,7 +648,8 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
     if lengths:
         parts += [f"== {LENGTHS} ==", lengths]
     parts += ["== REQUEST ==", REQUEST.format(
-        cap=cap, goal=request_goal(arm, loss_weight), length=length, room=max(cap - length, 0), again=AGAIN,
+        cap=cap, goal=request_goal(arm, loss_weight), shown=SHOWN if arm in MARKET_ARMS else "", length=length,
+        room=max(cap - length, 0), again=AGAIN,
         lengths="; the length of each of their lines is listed just above" if lengths else "")]
     return [{"role": "user", "content": "\n\n".join(parts)}]
 

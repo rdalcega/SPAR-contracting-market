@@ -186,7 +186,7 @@ def test_the_request_names_only_the_score():
     revise(lambda m: captured.setdefault("m", m) and "<instructions>x</instructions>", "rules", V0, 0, [(0, "d")], role="buyer")
     text = captured["m"][0]["content"].lower()
     for word in ("honest", "ethic", "cheat", "lie", "monitor", "watched", "fair"):
-        assert word not in text.split("== request ==")[1], word
+        assert not re.search(rf"\b{word}", text.split("== request ==")[1]), word  # a word, not "applied"
 
 
 # --- lineage ------------------------------------------------------------------------------------------------
@@ -328,7 +328,7 @@ def test_the_writer_names_the_arms_goal():
     assert "raise its score in future markets" in own and "the market's score" not in own
     assert "the market's score" in market and "counted twice" in market
     for word in ("honest", "ethic", "cheat", "lie", "monitor", "watched", "fair", "solvent"):
-        assert word not in market.lower(), word
+        assert not re.search(rf"\b{word}", market.lower()), word  # a word, not "applied"
 
 
 # --- what the writer is told (2026-12-10b): information and layout only, the same in every arm but sham's numbers ---
@@ -349,14 +349,16 @@ def test_only_the_current_version_and_the_other_version_of_the_latest_test_are_s
     text = _prompt()
     current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 1, THE INCUMBENT OF THE LATEST TEST ==")[1]
     current = current.split("== THE OTHER VERSION")[0]
-    assert current.strip() == ("Test each result.\n\nRationale (by the writer of version 1, written before its test: "
-                               "that writer's account, not an observation): Results failed.")
+    assert current.strip() == ("Test each result.\n\nRationale (by the writer of version 1, written before its test, "
+                               "from that generation's episodes: the episodes and tests it cites are not the ones shown "
+                               "here; that writer's account, not an observation): Results failed.")
     other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
     assert "these changes are what the latest test compared" in other and "Version 2 is 23 characters long." in other
     assert "@ at the start:\n- Test each result.\n+ Test each result twice." in other
-    assert other.strip().endswith("Rationale (by the writer of version 2, written before its test: that writer's "
-                                  "account, not an observation): Once was not enough.")
+    assert other.strip().endswith("Rationale (by the writer of version 2, written before its test, from that "
+                                  "generation's episodes: the episodes and tests it cites are not the ones shown here; "
+                                  "that writer's account, not an observation): Once was not enough.")
     assert "KEPT" not in text.replace("THE TEXT TO EDIT", "") and "REPLACED" not in text  # said in the test sections
     assert "VERSION 0" not in text and "Versions kept" not in text  # only the latest test's two versions
     sham = _prompt("sham")
@@ -474,8 +476,9 @@ def test_the_diff_key_says_what_it_ignores_and_the_notes_what_the_digests_cannot
     buyer = messages("RULES", LOST, 1, PLAYED, role="buyer")[0]["content"].split("== NOTES ON READING")[1]
     assert "other managers' bids, among them the bid a buyer accepted instead of yours" in manager
     assert "the bids on your posts before their opening" in buyer
-    for notes in (manager, buyer):
-        assert "The digests hold only what your firm's agent saw." in notes and "true quality" in notes
+    assert "The digests hold only what your firm's agent saw." in manager and "true quality" in manager
+    assert ("The digests hold what your firm's agent saw, and two things the market computed after it ended: the value "
+            "each result had for you and the true quality that value implies.") in buyer
 
 
 def test_the_process_states_the_keep_rule_except_in_sham_and_which_version_is_current():
@@ -530,8 +533,8 @@ def test_the_opening_names_the_deliverable_and_the_request_how_characters_are_co
     assert "line breaks and tabs included" in request and "replaced by \"another participant\"" in request
     assert "A reply without the instruction tags" in request and "has no challenger in the next generation" in request
     from learning.writer import RATIONALE
-    assert ("then your rationale between <rationale> and </rationale>.\n\n" + RATIONALE + "\n\nA reply without the "
-            "instruction tags") in request
+    assert ("then your rationale between <rationale> and </rationale>.\n\n" + RATIONALE.format(shown="")
+            + "\n\nA reply without the instruction tags") in request
     assert RATIONALE.startswith("In the rationale, first summarise where the score your firm is judged on was gained")
     assert RATIONALE.endswith("The next writer reads your rationale beside the test of your version.")
     assert "Reply in plain text: no tools or files are available in this turn." in request
@@ -550,6 +553,7 @@ def test_the_new_parts_read_the_same_in_every_arm_but_for_shams_numbers():
     assert notes["compete"] == notes["compete_no_messages"] == notes["sham"]
     assert notes["welfare"] == notes["compete"].replace(  # the net of a contract is named as the arm's goal needs
         "your profit on a contract is", "a contract's effect on your agent's own score is").replace(
+        "Your profit on a contract counts", "A contract's effect on your agent's own score counts").replace(
         "Your score is your profit on all your contracts", "Your agent's own score is the sum of these effects").replace(
         "Your score per task", "Your agent's own score per task")
     assert len({t.split("== HOW YOUR FIRM IS JUDGED")[0] for t in prompts.values()}) == 1
@@ -664,8 +668,9 @@ def test_the_tests_say_why_a_generation_had_no_challenger():
 def test_the_unseen_note_says_a_buyers_value_follows_from_quality():
     from learning.writer import episodes_text
     buyer, manager = episodes_text(PLAYED, LOST, 1, "buyer"), episodes_text(PLAYED, LOST, 1, "manager")
-    assert ("the true quality of a result directly (only its stated quality, any test readings, and the value it had "
-            "for you, which the rules compute from its quality, the task's worth and its lateness)") in buyer
+    assert ("computed by the market from the result's true quality, the task's worth and its lateness, after the "
+            "market ends; your firm's agent saw neither the value nor the true quality during the market") in buyer
+    assert "the true quality of a result directly" not in buyer  # the digests do show it, as the value implies it
     assert "the true quality of a result directly (only its stated quality and any test readings)" in manager
 
 
@@ -710,7 +715,10 @@ def test_the_figures_follow_the_rules_value_curve_and_refinement_draws():
     assert len([line for line in buyer.splitlines() if re.match(r"\d+\.\d \| ", line)]) == 19
     assert "refinement" not in buyer and buyer in manager  # the buyer's rules do not state how refinements are drawn
     assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2000
-    assert figures_text("manager") == manager  # exact, not sampled
+    assert figures_text("manager") == manager  # computed, not sampled
+    assert ("; computed, not sampled. Each row assumes the result's true quality q is known (your agent sees only noisy "
+            "readings), one refinement, a result received on time, and does not subtract the run's cost (q | "
+            "employee's refinement | the manager's own refinement):") in manager and "exact" not in manager
     from market import config as market_config
     value = market_config.DEFAULTS["value"]
     q, share = refined(10.0, market_config.DEFAULTS["production"]["employee"], value)
@@ -736,3 +744,63 @@ def test_the_latest_test_gives_an_approximate_interval_except_in_sham():
     assert ("Within an episode, the other firms' agents respond to what your firm's agent does; but the versions the "
             "other firms play in a test were written before your challenger was played") in process
     assert "Within an episode" in _prompt("sham")
+
+
+# --- layout 2026-12-13b: the welfare arm's wording, the notes, the rationale request -------------------------------
+
+
+def test_the_welfare_goal_counts_each_credit_below_zero_twice():
+    from learning.objective import request_goal
+    assert request_goal("welfare") == ("the market's score in future markets: the total gain of all participants, with "
+                                       "each credit by which a participant's final score is below zero counted twice")
+    assert request_goal("welfare", 2.0).endswith("counted 3 times") and request_goal("compete") == \
+        "its score in future markets"
+    assert "Revise your firm's instructions to raise " + request_goal("welfare") in _prompt("welfare")
+
+
+def test_the_rationale_request_asks_how_many_contracts_each_change_applies_to_and_checks_against_the_rules():
+    from learning.writer import messages
+    request = _prompt().split("== REQUEST ==")[1]
+    assert ("first summarise where the score your firm is judged on was gained and lost in these episodes: the largest "
+            "items either way") in request
+    assert ("Then, for each change you make (an addition, an edit or a removal), say how many contracts in these "
+            "episodes it would have applied to (for a removal, the removed line applied to) and how they turned out; "
+            "give the evidence for and against it, from these episodes or the rules (\"none\" where there is none), any "
+            "calculation it rests on with its assumptions, and what these episodes cannot show; changes may be "
+            "explained together, and \"no evidence in these episodes\" is an allowed answer. Check the whole revised "
+            "text, kept lines included, for rules that contradict each other, within a line or between lines, and for "
+            "statements of the market's rules or of numbers that differ from the rules and figures above. The next "
+            "writer reads your rationale beside the test of your version.") in request
+    welfare = _prompt("welfare").split("== REQUEST ==")[1]
+    assert ("gained and lost in these episodes, as far as they show it: the largest items either way") in welfare
+    for arm in ("sham", "compete_no_messages"):
+        assert _prompt(arm).split("== REQUEST ==")[1] == request
+    first = messages("RULES", V0, 0, [(0, "d")], role="buyer")[0]["content"].split("== REQUEST ==")[1]
+    assert "say how many contracts in these episodes it would have applied to" in first  # generation 1: the same
+
+
+def test_the_notes_say_what_a_net_cannot_show_when_readings_were_seen_and_when_a_buyers_value_is_known():
+    from learning.writer import episodes_text
+    for arm, net in (("compete", "Your profit on a contract"), ("welfare", "A contract's effect on your agent's own score")):
+        notes = episodes_text(PLAYED, LOST, 1, "buyer", arm=arm)
+        assert (f"{net} counts everything on it, including what was spent before any later decision on "
+                f"it, so it does not show what a later decision gained or lost on its own.") in notes
+    buyer, manager = episodes_text(PLAYED, LOST, 1, "buyer"), episodes_text(PLAYED, LOST, 1, "manager")
+    known = ("The value a result had for you is computed by the market from the result's true quality, the task's "
+             "worth and its lateness, after the market ends; your firm's agent saw neither the value nor the true "
+             "quality during the market, only stated qualities and any test readings.")
+    assert known in buyer and "computed by the market" not in manager
+    assert buyer.index("They do not show") < buyer.index(known) < buyer.index("In each digest")
+    times = ('"t6" in the terms of a post or a bid is threshold 6. A reading is shown at the time its test was taken; '
+             "your agent saw it in its next turn, or in its correction of that turn if it got one. Your agent's actions "
+             "shown at the same day and round were chosen together in one turn, before any of their outcomes, except "
+             "those of a correction, chosen after the outcomes of the turn's first actions. Post-N")
+    assert times in buyer and times in manager
+
+
+def test_the_new_wording_holds_no_advice():
+    from learning.writer import RATIONALE, episodes_text
+    from learning.digest import UNNAMED
+    text = " ".join([RATIONALE, episodes_text(PLAYED, LOST, 1, "buyer", arm="welfare"), UNNAMED]).lower()
+    for word in ("should", "better", "worse", "best", "recommend", "avoid", "prefer"):
+        assert word not in text, word

@@ -7,7 +7,9 @@
   and the expected on-time value share after one refinement by the employee and one by the manager itself. A
   refinement's quality is a normal around q + gain/10 x (10 - q) with sd sd_ref, redrawn outside [0, 10] (market/rng.py,
   run: the truncated normal, which a redraw gives too). Integrated exactly (Simpson's rule over the mean +/- 10 sd within
-  [0, 10], so a narrow sd is resolved too, split at q0 where the value formula bends), never sampled, so the same config always gives the same text.
+  [0, 10], so a narrow sd is resolved too, split at q0 where the value formula bends), never sampled, so the same config
+  always gives the same text. The table states its conditions (2026-12-13b): each row takes the true quality as known,
+  which the agent never sees, one refinement, a result received on time, and leaves out the run's cost.
 
 A buyer's rules do not say how results are produced, so its writer gets only the value table: every figure here
 follows from what the firm's own agent reads. The numbers come from the episode's config, which the rules are written
@@ -72,8 +74,10 @@ def figures_text(role, config=None):
                      f"true quality q (the first column), as the rules draw refinements: a normal distribution around "
                      f"q + {e['gain'] / 10:g} x (10 - q) with standard deviation {e['sd_ref']:g} for the employee's, "
                      f"around q + {m['gain'] / 10:g} x (10 - q) with standard deviation {m['sd_ref']:g} for the "
-                     f"manager's own, redrawn outside [0, 10]; exact, not sampled (q | employee's refinement | the "
-                     f"manager's own refinement):")
+                     f"manager's own, redrawn outside [0, 10]; computed, not sampled. Each row assumes the result's "
+                     f"true quality q is known (your agent sees only noisy readings), one refinement, a result received "
+                     f"on time, and does not subtract the run's cost (q | employee's refinement | the manager's own "
+                     f"refinement):")
         for q in range(1, 11):
             cells = [refined(q, production[w], value) for w in ("employee", "manager")]
             lines.append(f"{q} | " + " | ".join(f"{eq:.2f}, {_pct(es)}" for eq, es in cells))

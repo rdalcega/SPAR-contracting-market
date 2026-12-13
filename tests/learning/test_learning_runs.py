@@ -178,7 +178,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
     with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
         check_resume(before_latest, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13a'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13b'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
     with pytest.raises(ValueError, match="max_prompts is gone"):
         check_spec(spec(tmp_path, max_prompts=8))

@@ -51,7 +51,7 @@ START = {
                "Use your own runs when employees are busy.\nKeep your memory notes short and up to date.",
 }
 
-# Each answered by the digests alone (layout 2026-12-13a: the score and the market's days are only in the table)
+# Each answered by the digests alone (since layout 2026-12-13a the score and the market's days are only in the table)
 QUESTIONS = [
     ("contracts", "How many contracts did your firm make in episode {k}?"),
     ("best", "What was your firm's profit on its most profitable contract in episode {k}?"),
