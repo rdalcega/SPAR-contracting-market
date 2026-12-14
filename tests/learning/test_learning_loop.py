@@ -737,11 +737,15 @@ def test_the_figures_follow_the_rules_value_curve_and_refinement_draws():
     assert "10.0 | 100.0% | 80.0% | 60.0% | 40.0%" in buyer and "1.0 | 0.0% | 0.0% | 0.0% | 0.0%" in buyer
     assert len([line for line in buyer.splitlines() if re.match(r"\d+\.\d \| ", line)]) == 19
     to_buyer = (" These are values to the buyer. What a manager is paid on a contract is set by its terms and by the "
-                "buyer's and the arbiter's decisions, as the rules describe.")
-    assert to_buyer not in buyer and to_buyer in manager.split("\n")[0]  # a manager is told whose values they are
+                "buyer's and the arbiter's decisions, as the rules describe. Taking a contract costs a manager nothing: "
+                "under the rules it pays no deposit and no fee when its bid is accepted. If it delivers or releases "
+                "nothing on a contract, the contract has cost it only what it spent on it: its runs and test readings for "
+                "it and any dispute fee it lost.")
+    # a manager is told whose values they are, and what a contract it does not serve costs it (2026-12-14b)
+    assert to_buyer not in buyer and to_buyer in manager.split("\n")[0]
     # the buyer's rules do not state how refinements are drawn
     assert "refinement" not in buyer and buyer in manager.replace(to_buyer, "")
-    assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2200
+    assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2400
     assert figures_text("manager") == manager  # computed, not sampled
     assert ("; computed, not sampled. Each row assumes the result's true quality q is known (your agent sees only noisy "
             "readings), one refinement, a result received on time, and does not subtract the run's cost (q | "

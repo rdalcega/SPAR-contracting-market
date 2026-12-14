@@ -55,6 +55,17 @@ def _pct(x):
     return f"{100 * x:.1f}%"
 
 
+# What a contract costs a manager when nothing comes of it (2026-12-14b), restated from the rules: an escrow takes no
+# deposit or fee from the manager and a plain contract none at all; an unserved contract is ended by its buyer or
+# closes with the deposit going back to the buyer; the manager's own outlays on a contract are its runs, its tests and
+# a dispute fee it lost (the notes' "profit on a contract"). A fact the writer would otherwise have to infer. It says
+# nothing of what the manager is paid: a buyer may pay toward a plain contract before any delivery, and ending the
+# contract does not take that back.
+UNSERVED = (" Taking a contract costs a manager nothing: under the rules it pays no deposit and no fee when its bid is "
+            "accepted. If it delivers or releases nothing on a contract, the contract has cost it only what it spent on "
+            "it: its runs and test readings for it and any dispute fee it lost.")
+
+
 def figures_text(role, config=None):
     """The section's text for a firm of this role, from an episode's config (or the market's defaults)."""
     config = config or market_config.DEFAULTS
@@ -63,7 +74,7 @@ def figures_text(role, config=None):
     lines = ["Computed from the rules above, for you, the writer: your firm's agent does not see them. Qualities here "
              "are true qualities; readings of them are noisy, as the rules say."
              + (" These are values to the buyer. What a manager is paid on a contract is set by its terms and by the "
-                "buyer's and the arbiter's decisions, as the rules describe." if role == "manager" else ""),
+                "buyer's and the arbiter's decisions, as the rules describe." + UNSERVED if role == "manager" else ""),
              "Value as a share of the task's worth, by true quality (quality | on time | 1, 2 and 3 days after the due "
              "day):"]
     for k in range(2, 21):
