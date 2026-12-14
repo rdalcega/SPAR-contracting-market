@@ -172,9 +172,14 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
         check_resume(oldest, now)
     with pytest.raises(ValueError, match="started with in writer_prompt; .*commit 0a1842f"):  # even with digests pinned
         check_resume(oldest, check_spec(spec(tmp_path, digests=4)))
-    before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"} | {"max_prompts": 8}
+    before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k not in ("writer_prompt", "yoke")} \
+        | {"max_prompts": 8}  # as fffbaba saved it: no yoke yet
     with pytest.raises(ValueError, match="started with in max_prompts, writer_prompt; .*as diffs.*commit fffbaba"):
         check_resume(before_diffs, now)
+    on_learning_loop = before_diffs | {"writer_retries": 2, "yoke": None}  # pilot8r_compete, the final pilot
+    with pytest.raises(ValueError, match="writer_prompt, writer_retries; .*before the writer's prompt layout was "
+                                         "merged.*commit db417a3"):
+        check_resume(on_learning_loop, now)
     before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
     with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
         check_resume(before_latest, now)

@@ -120,6 +120,10 @@ def check_resume(started, spec):
                   "both versions (2026-12-07), and it does not resume under it: resume it with the code it started "
                   "with (commit 0a1842f or earlier)") if "max_prompts" not in started and "writer_prompt" not in \
                  started else \
+                 ("; this run was started on learning-loop before the writer's prompt layout was merged into it "
+                  "(2026-12-13), and it does not resume under it: resume it with the code it started with (commit "
+                  "db417a3, or a later one before that merge)") if "writer_prompt" not in started and \
+                 ("writer_retries" in started or "yoke" in started) else \
                  ("; this run was started before the writer's prompt showed other versions as diffs and repeated the "
                   "current instructions before the request (2026-12-10), and it does not resume under it: resume it "
                   "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else \
@@ -290,7 +294,8 @@ def _run(spec, writer_factory, limiter):
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
             decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
-                               loss_weight=spec["loss_weight"], yoked=_yoked(spec, g, tracker) if spec["yoke"] else None)
+                               loss_weight=spec["loss_weight"],
+                               yoked=_yoked(spec, g, tracker) if spec["yoke"] else None)
             entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]
