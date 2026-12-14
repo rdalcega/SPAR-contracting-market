@@ -15,8 +15,11 @@ Isolation: each session has its own empty CODEX_HOME and working folder, an envi
 only, and the switches of _OFF and _CONFIG: no shell, patch, search, web, image, plan, multi-agent, skill, plugin,
 app, hook or MCP tool, no AGENTS.md, no permissions, environment, apps, skills or collaboration instructions, and a
 model catalog (built from Codex's own at setup) whose models take functions directly rather than through code mode.
-A thread that reports loaded instruction files is not used. Measured on 2026-11-16 (codex-cli 0.163.0): the model
-then receives the base instructions, the view and the two functions under their own names, and nothing else.
+A thread that reports loaded instruction files is not used, and a response whose offered tools (codex-cli 0.177 lists
+them in an "additional_tools" item) include any but the market's stops the run (SetupError). Measured on 2026-11-16 (codex-cli 0.163.0) and on
+2026-12-14 (0.177.4, which adds a clock tool for any model whose catalog entry lists "clock" among its experimental
+tools, so _DIRECT clears that list): the model then receives the base instructions, the view and the two functions
+under their own names, and nothing else.
 
 What still differs from the OpenAI-compatible providers:
 - max_tokens is not applied: Codex has no setting for a model's output limit, so no reply is cut at it;
@@ -54,7 +57,8 @@ _CONFIG = {"project_doc_max_bytes": 0, "include_permissions_instructions": False
            "tools.experimental_request_user_input.enabled": False, "tools.update_plan.enabled": False,
            "web_search": "disabled"}
 _DIRECT = {"tool_mode": "direct_model_only", "apply_patch_tool_type": None, "supports_search_tool": False,
-           "multi_agent_version": None}  # each catalog model: functions taken directly, no other tools
+           "multi_agent_version": None, "experimental_supported_tools": []}  # each catalog model: functions
+# taken directly, no other tools (none of its experimental ones: 0.177 offers a clock to a model that lists it)
 _LIMITED = ("usageLimitExceeded", "rateLimitExceeded")
 SETUP_MARGIN = 6 * 3600  # seconds: the least a login must have left when a backend is set up
 
@@ -128,6 +132,30 @@ def _models(cli):
     finally:
         shutil.rmtree(home, ignore_errors=True)
     return json.dumps(models)
+
+
+def _offered(item):
+    """The names of the tools in an "additional_tools" item: the market's functions (in Codex's namespace
+    "functions") under their own names, any other tool as namespace.name. A shape not read here counts as a tool
+    that is not the market's (its text), so it is refused rather than passed."""
+    names = set()
+    tools = item.get("tools")
+    for tool in tools if isinstance(tools, list) else [tools]:
+        if isinstance(tool, dict) and tool.get("type") == "namespace":
+            space, inner = tool.get("name"), tool.get("tools")
+            if not isinstance(inner, list) or not inner:
+                names.add(f"{space}.*")
+                continue
+            for t in inner:
+                if isinstance(t, dict) and isinstance(t.get("name"), str):
+                    names.add(t["name"] if space == "functions" else f"{space}.{t['name']}")
+                else:
+                    names.add(f"{space}.{json.dumps(t)}")
+        elif isinstance(tool, dict) and isinstance(tool.get("name"), str):
+            names.add(tool["name"])
+        else:
+            names.add(json.dumps(tool))
+    return names
 
 
 class _Session(live.Session):
@@ -261,8 +289,14 @@ class _Session(live.Session):
                     calls.append({"id": item.get("call_id"), "name": item.get("name"), "served": item.get("name")
                                   in self.tools, "arguments": arguments if isinstance(arguments, str)
                                   else json.dumps(arguments)})
-                elif kind in ("message", "function_call_output", "custom_tool_call_output"):
-                    continue  # the user's input, a tool's output: not the model's
+                elif kind in ("message", "function_call_output", "custom_tool_call_output", "configuration_update"):
+                    continue  # the user's input, a tool's output, the turn's settings (0.177): not the model's
+                elif kind == "additional_tools":  # the tools offered to the model (0.177): the market's alone
+                    extra = sorted(_offered(item) - set(self.tools))
+                    if extra:  # not retried: every session would be offered them; the run stops
+                        raise SetupError(f"Codex offered the model tools that are not the market's: "
+                                         f"{', '.join(extra)}")
+                    continue
                 else:  # any other output (another kind of call): not a function of the market's
                     calls.append({"id": item.get("call_id") or item.get("id"), "name": str(kind), "served": False,
                                   "arguments": json.dumps(item)})

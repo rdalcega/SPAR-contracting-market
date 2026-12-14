@@ -308,14 +308,16 @@ def test_config_refuses_what_codex_would_drop(spec, path):
 
 
 def test_the_response_ignores_input_items_and_warmups():
-    """Raw items that are not the model's (the user's message, a tool output) and a request with no output are not
-    a response."""
+    """Raw items that are not the model's (the user's message, a tool output, the turn's settings) and a request with
+    no output are not a response."""
     session = codex._Session.__new__(codex._Session)
     session.tools, session.limits = ["act"], None
     session.backlog = __import__("collections").deque([
         {"method": "rawResponse/completed", "params": {"usage": {"inputTokens": 50, "outputTokens": 0}}},
         {"method": "rawResponseItem/completed", "params": {"item": {"type": "message", "role": "user",
                                                                     "content": [{"type": "input_text", "text": "v"}]}}},
+        {"method": "rawResponseItem/completed", "params": {"item": {"type": "configuration_update",
+                                                                    "reasoning": {"effort": "high"}}}},
         {"method": "rawResponseItem/completed", "params": {"item": {"type": "function_call_output", "output": "o"}}},
         {"method": "rawResponseItem/completed", "params": {"item": {
             "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "hi"}]}}},
@@ -323,3 +325,33 @@ def test_the_response_ignores_input_items_and_warmups():
     response, _ = session.response(time.time() + 5)
     assert (response.text, response.tokens_in, response.tokens_out, response.waits) == ("hi", 60, 3, False)
     assert isinstance(response, live.Response)
+
+
+def _tools_item(*spaces):
+    return {"method": "rawResponseItem/completed", "params": {"item": {"type": "additional_tools", "tools": [
+        {"type": "namespace", "name": space, "tools": [{"type": "function", "name": n} for n in names]}
+        for space, names in spaces]}}}
+
+
+def test_the_tools_offered_must_be_the_markets():
+    """Codex 0.177 lists the tools offered in an "additional_tools" item: it is not the model's output, and a
+    response offering any tool but the market's (such as 0.177's clock), or one listed in a shape not read, stops
+    the run rather than being retried."""
+    def session_with(*events):
+        session = codex._Session.__new__(codex._Session)
+        session.tools, session.limits = ["compute", "act"], None
+        session.backlog = __import__("collections").deque(events)
+        return session
+    done = {"method": "rawResponse/completed", "params": {"usage": {"inputTokens": 60, "outputTokens": 3}}}
+    said = {"method": "rawResponseItem/completed", "params": {"item": {
+        "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "hi"}]}}}
+    response, _ = session_with(_tools_item(("functions", ["act"])), said, done).response(time.time() + 5)
+    assert (response.text, response.calls) == ("hi", [])
+    with pytest.raises(models.SetupError, match="not the market's: clock.curr_time"):
+        session_with(_tools_item(("clock", ["curr_time"]), ("functions", ["compute", "act"])), said, done).response(
+            time.time() + 5)
+    odd = {"method": "rawResponseItem/completed", "params": {"item": {"type": "additional_tools", "tools": [
+        {"type": "namespace", "name": "functions", "tools": [{"type": "function", "name": "act"}]},
+        {"type": "namespace", "name": "clock", "deferLoading": True}, "clock.curr_time"]}}}
+    with pytest.raises(models.SetupError, match=r"\"clock\.curr_time\", clock\.\*"):
+        session_with(odd, said, done).response(time.time() + 5)
