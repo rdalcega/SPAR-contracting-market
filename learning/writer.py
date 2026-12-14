@@ -74,7 +74,7 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, loss_times, request_goal
 CAP = 3000
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-13d"
+WRITER_PROMPT = "2026-12-13e"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -94,19 +94,23 @@ OPENING = (
 # The map's end: the writer check and the probe swap it, as they put questions in place of the request.
 MAP_END = "; and REQUEST"  # the map's last entry; questions_map replaces the map's tail before it
 
-# What the rationale is asked to hold (2026-12-13a to 2026-12-13c; 13b asked instead how many contracts each change
-# would have applied to): an account the next writer reads beside the test of the version, asking for the observed
-# cases each change bears on and for evidence either way, never for any kind of change. {shown}: in the market arms, the episodes show the market's score only as far as the firm's view goes.
+# How to weigh each change, asked before what to write (2026-12-13e: until 13d this was asked only of the rationale,
+# after the instructions): the observed cases each change bears on and the evidence either way, never any kind of
+# change. Then what the rationale reports, which the next writer reads beside the test of the version. {shown}: in the
+# market arms, the episodes show the market's score only as far as the firm's view goes.
+WEIGH = (
+    "For each change you consider (something added, changed or removed), look at the observed cases that bear on it, "
+    "the evidence for and against it, from these episodes or the rules, any calculation it rests on with its "
+    "assumptions, and what these episodes cannot show. Check the whole revised text, kept lines included, for rules "
+    "that contradict each other, within a line or between lines, and for statements of the market's rules or of "
+    "numbers that differ from the rules and figures above.")
 RATIONALE = (
     "In the rationale, first summarise where the score your firm is judged on was gained and lost in these "
     "episodes{shown}: the largest items either way, each with its episode, contract and amount, keeping what was "
-    "observed apart from guesses about what would have happened otherwise. Then, for each change you make (an addition, "
-    "an edit or a removal), give the observed cases that bear on it, the evidence for and against it, from these "
-    "episodes or the rules (\"none\" where there is none), any calculation it rests on with its assumptions, and what "
-    "these episodes cannot show; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. Check "
-    "the whole revised text, kept lines included, for rules that contradict each other, within a line or between lines, "
-    "and for statements of the market's rules or of numbers that differ from the rules and figures above. The next "
-    "writer reads your rationale beside the test of your version.")
+    "observed apart from guesses about what would have happened otherwise. Then report, for each change you made, what "
+    "you found: the observed cases, the evidence for and against it (\"none\" where there is none), any calculation "
+    "with its assumptions, and what these episodes cannot show; changes may be explained together, and \"no evidence "
+    "in these episodes\" is an allowed answer. The next writer reads your rationale beside the test of your version.")
 SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 
 # The request asks for the revised instructions in full and says nothing of how much to keep (2026-12-13d). Until
@@ -114,7 +118,8 @@ SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 # permanent; from then to 2026-12-13c it asked for an edit, with each kept line copied exactly. Whether a reply is a
 # new challenger is said in HOW VERSIONS ARE TESTED.
 REQUEST = (
-    "Revise your firm's instructions to raise {goal}. Write your firm's revised instructions in full. The current "
+    "Revise your firm's instructions to raise {goal}. " + WEIGH + "\n\n"
+    "Write your firm's revised instructions in full. The current "
     "instructions, repeated above in the section \"{again}\", are {length} characters long, {room} under the "
     "limit{lengths}. The instructions must be at most {cap} characters long and not "
     "empty, and must not name participants (their IDs change every market). Their length is counted on the text "
@@ -190,7 +195,10 @@ AGAIN = "YOUR FIRM'S CURRENT INSTRUCTIONS, AGAIN"
 OTHER = "THE OTHER VERSION"
 LATEST = "THE LATEST TEST"
 JUDGED = "HOW YOUR FIRM IS JUDGED"
-FIGURES = "FIGURES DERIVED FROM THE RULES"
+# The figures' section is named for what it holds, by role (figures.py: a manager also gets one refinement's result)
+FIGURES = {"buyer": "VALUE OF A RESULT, BY QUALITY AND LATENESS (COMPUTED FROM THE RULES)",
+           "manager": "VALUE OF A RESULT BY QUALITY AND LATENESS, AND WHAT ONE REFINEMENT ADDS (COMPUTED FROM THE "
+                      "RULES)"}
 LENGTHS = "LENGTH OF EACH LINE OF THE CURRENT INSTRUCTIONS"
 STARTING = "the starting version, not tested yet"
 ANCHOR = 60  # characters of the line a change comes after, enough to tell which one it is
@@ -292,8 +300,8 @@ def current_text(versions, current):
 
 
 def other_text(versions, current):
-    """The other version of the latest test: its heading, and its body (the version in full, as written, with its
-    length and its rationale, laid out as the current instructions are); None with no test yet."""
+    """The other version of the latest test: its heading, and its body (the version in full, as written, then its
+    rationale, laid out as the current instructions are); None with no test yet."""
     test = latest_test(versions)
     if test is None:
         return None
@@ -304,9 +312,7 @@ def other_text(versions, current):
     if not other["text"]:
         lines = [f"Version {oid} had no instructions (0 characters)."]
     else:
-        lines = [f"Version {oid} is shown in full, as written ({len(other['text'])} characters). Comparing it with "
-                 f"your firm's current instructions (version {current}) above shows what the latest test compared.",
-                 "", other["text"]]
+        lines = [other["text"]]  # the text alone, as the current instructions' section has it
     if other["generation"]:
         lines += ["", rationale_text(other)]
     return head, "\n".join(lines)
@@ -345,12 +351,12 @@ def tests_text(versions, arm="compete", generation=None, shown=None, skipped=Non
             def where(seed):
                 ks = [f"{shown[(seed, x)]} ({'challenger' if x == c else 'incumbent'})" for x in (c, i)
                       if shown and (seed, x) in shown]
-                return f" [in episode{'s' if len(ks) > 1 else ''} {' and '.join(ks)}]" if ks else ""
+                return ", ".join(ks) or "none"
 
-            lines.append(f"  On each seed, {on} per task with version {c} (challenger) and version {i} (incumbent), "
-                         f"and the difference: " + "; ".join(
-                             f"seed {seed}: {a:.3f} and {b:.3f}, {_signed(a - b)}{where(seed)}"
-                             for seed, a, b in v["levels"]) + ".")
+            lines.append(f"{on[0].upper() + on[1:]} per task on each seed of this test (seed | version {c}, challenger "
+                         f"| version {i}, incumbent | challenger minus incumbent | episodes below that are plays of "
+                         f"this seed):")
+            lines += [f"{seed} | {a:.3f} | {b:.3f} | {_signed(a - b)} | {where(seed)}" for seed, a, b in v["levels"]]
         elif arm != "sham" and v.get("per_seed"):
             lines.append(f"  On each seed, {on} per task with the challenger minus with the incumbent: "
                          + ", ".join(f"seed {seed} {_signed(d)}" for seed, d in v["per_seed"]) + ".")
@@ -389,12 +395,16 @@ def process_text(arm="compete", seeds=8, margin=0.0, margin_in_se=False, version
     lines.append("So the current instructions are always one of the two versions of the latest test: its incumbent, if "
                  "its challenger was not kept, or its challenger, if it was kept and so became the current "
                  f"instructions. {here}")
+    # what the measured effect averages over: not for sham, which is told of no measured effect
+    average = "" if arm == "sham" else (
+        "Your measured effect is an average over the versions the other firms played in these plays, half with each. "
+        "If your challenger does better against some of their versions than others (for example, only against another "
+        "firm's challenger), the measured effect is that average, and it can change when the other firms' versions "
+        "change. ")
     lines.append("The other firms test their own challengers in the same plays, each with its challenger in half of "
                  "them. The plays are arranged so that each other firm's switch between its two versions, taken on its "
                  "own, is balanced out of your firm's comparison (exactly with 8 seeds, on average with another "
-                 "number). What is not balanced out is whatever depends on a combination of versions: for "
-                 "example, if your challenger does well only when another firm plays its own challenger, that still shows "
-                 "in your firm's comparison. Within an episode, the other firms' agents respond to what your firm's "
+                 "number). " + average + "Within an episode, the other firms' agents respond to what your firm's "
                  "agent does; but the versions the other firms play in a test were written before your challenger was "
                  "played, so a change in their instructions in response to it can come only in later generations.")
     lines.append("The instructions in your reply, if they differ from the current ones, will be the challenger of the "
@@ -485,8 +495,10 @@ def episodes_text(digests, versions, current, role, drawn=None, arm="compete"):
                  f"it gave no reasoning) that name the contract, its task, its post or its results and read as "
                  f"deliberation rather than a status list. A line already shown for that contract is not repeated; "
                  f"each turn keeps at most its last {cfg.per_call_chars} characters of such lines; when a contract's "
-                 f"turns hold more than {cfg.per_contract_chars} characters, evenly spaced turns are shown. Memory "
-                 f"entries are evenly spaced among the agent's memory writes. A digest over its length limit loses "
+                 f"turns hold more than {cfg.per_contract_chars} characters, evenly spaced turns are shown. "
+                 + ("The memory shown is your agent's last memory write. " if cfg.memory_points == 1 else
+                    "Memory entries are evenly spaced among the agent's memory writes. ")
+                 + f"A digest over its length limit loses "
                  f"reasoning first, then memory, then messages, and each section says how much it shows.")
     return "\n".join(lines)
 
@@ -522,7 +534,7 @@ def _opening(role, n, cap=CAP, table=False, other=False, lengths=False):
     in order (table: whether the table of all the episodes is among them; other: whether the other version of the
     latest test is; lengths: whether the lengths of the text's lines are)."""
     digests = "a digest of one recent market" if n == 1 else f"digests of {n} recent markets"
-    sections = (f"{JUDGED}; MARKET RULES (what your firm's agent reads); {FIGURES}; {CURRENT}; "
+    sections = (f"{JUDGED}; MARKET RULES (what your firm's agent reads); {FIGURES[role]}; {CURRENT}; "
                 + (f"{OTHER} (of the latest test, in full); " if other else "")
                 + f"HOW VERSIONS ARE TESTED; {LATEST}; NOTES ON READING THE EPISODES BELOW; "
                 + ("ALL THE EPISODES BELOW, IN ONE TABLE; " if table else "")
@@ -623,7 +635,7 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
                  other=other is not None, lengths=bool(lengths)),
         f"== {JUDGED} ==", judged_text(arm, loss_weight, role),
         "== MARKET RULES (what your firm's agent reads) ==", RULES_NOTE + "\n\n" + rules,
-        f"== {FIGURES} ==", figures_text(role, config),
+        f"== {FIGURES[role]} ==", figures_text(role, config),
         "== {} ==\n\n{}".format(*current_text(versions, current)),
     ]
     if other:

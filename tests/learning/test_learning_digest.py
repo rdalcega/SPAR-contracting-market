@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from learning.digest import DigestConfig, _even, build_digest
+from learning.digest import DigestConfig, _even, _when, build_digest
 from learning.firm import contract_parts, contract_profit, firm_data
 from learning.logs import load_episode
 
@@ -36,42 +36,43 @@ def test_the_digest_holds_its_sections_in_order(episodes):
     for name, folder, pid in cases(episodes):
         text = build_digest(load_episode(folder), pid)
         heads = ["== OUTCOME ==", "== CONTRACTS ==", "== COUNTERPARTIES ==", "== TASKS, POSTS AND BIDS ==",
-                 "== MEMORY ==", "== REASONING ABOUT THREE OF YOUR CONTRACTS ==", "== MESSAGES =="]
+                 "== MEMORY ==", "== REASONING ABOUT TWO OF YOUR CONTRACTS ==", "== MESSAGES =="]
         positions = [text.find(h) for h in heads]
         assert all(p >= 0 for p in positions) and positions == sorted(positions), (name, folder, pid)
         # the messages section is always there, and says why it is empty
         assert ("None: messaging was off in this market." in text) == name.endswith("_off"), (name, folder, pid)
 
 
-def test_reasoning_is_shown_for_the_highest_the_median_and_the_lowest_contract_only(episodes):
+def test_reasoning_is_shown_for_the_highest_and_the_lowest_contract_only(episodes):
     for _, folder, pid in cases(episodes, {"rich_off", "rich_all"}):
         ep = load_episode(folder)
         fd = firm_data(ep, pid)
         if not fd.contracts:
             continue
         text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
-        section = text.split("== REASONING ABOUT THREE OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
-        assert "the highest, the median and the lowest" in section and "best" not in section.split("--")[0].lower()
+        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
+        assert "Two contracts, chosen by your profit on each in this episode: the highest and the lowest;" in section
+        assert "median" not in section and "best" not in section.split("--")[0].lower()
         profits = {cid: contract_profit(ep, fd, cid) for cid in fd.contracts}
         ranked = sorted(fd.contracts, key=lambda c: (-profits[c], [int(x) for x in c.split("-")[1:]]))
-        chosen = {ranked[0], ranked[(len(ranked) - 1) // 2], ranked[-1]}
+        chosen = {ranked[0], ranked[-1]}
         for cid in fd.contracts:
             assert (f"-- {cid} (" in section) == (cid in chosen), (folder, pid, cid)
         assert f"-- {ranked[0]} (the highest" in section and f"the lowest; your profit on it {profits[ranked[-1]]:.2f}" \
             in section
 
 
-def test_the_three_contracts_are_chosen_by_a_stated_rule_ties_by_number():
+def test_the_two_contracts_are_chosen_by_a_stated_rule_ties_by_number():
     from learning.digest import _chosen
     from learning.firm import FirmData
-    fd = FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0,
-                  contracts={f"contract-{k}": {} for k in (3, 1, 2, 10, 4)})
-    profits = {"contract-3": 5.0, "contract-1": 5.0, "contract-2": -1.0, "contract-10": 0.0, "contract-4": 0.0}
-    assert _chosen(fd, profits) == {"contract-1": "the highest", "contract-4": "the median",
-                                    "contract-2": "the lowest"}  # ranked 1, 3, 4, 10, 2: ties by number
-    two = FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0, contracts={"contract-1": {}, "contract-2": {}})
-    assert _chosen(two, {"contract-1": 1.0, "contract-2": 2.0}) == {"contract-2": "the highest and the median",
-                                                                    "contract-1": "the lowest"}
+    firm = lambda *ks: FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0,  # noqa: E731
+                                contracts={f"contract-{k}": {} for k in ks})
+    profits = {"contract-3": 5.0, "contract-1": 5.0, "contract-2": -1.0, "contract-10": -1.0, "contract-4": 0.0}
+    assert _chosen(firm(3, 1, 2, 10, 4), profits) == {"contract-1": "the highest", "contract-10": "the lowest"}
+    # ranked 1, 3, 4, 2, 10: ties by number, at both ends; the highest first
+    assert list(_chosen(firm(1, 2), {"contract-1": 1.0, "contract-2": 2.0})) == ["contract-2", "contract-1"]
+    assert _chosen(firm(7), {"contract-7": 3.0}) == {"contract-7": "the highest and the lowest"}  # named once
+    assert _chosen(firm(), {}) == {}
 
 
 def test_excerpts_hold_only_paragraphs_about_their_contract(episodes):
@@ -79,7 +80,7 @@ def test_excerpts_hold_only_paragraphs_about_their_contract(episodes):
     line. An excerpt for contract-N may hold its own paragraph and lines naming its results, nothing else."""
     for _, folder, pid in cases(episodes, {"rich_off"}):
         text = build_digest(load_episode(folder), pid, DigestConfig(max_chars=10**9))
-        section = text.split("== REASONING ABOUT THREE OF YOUR CONTRACTS ==")[1]
+        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1]
         current = None
         for line in section.split("\n"):
             if line.startswith("-- contract-"):
@@ -111,20 +112,30 @@ def test_even_spacing_keeps_both_ends():
     items = list(range(25))
     assert _even(items, 10)[0] == 0 and _even(items, 10)[-1] == 24 and len(_even(items, 10)) == 10
     assert _even(items, 30) == items
+    assert _even(items, 1) == [24]  # one point: the last
     assert _even(items, 0) == []
     assert _even([], 5) == []
 
 
-def test_memory_points_are_evenly_spaced_writes(episodes):
+def test_memory_is_the_last_write_or_evenly_spaced_writes(episodes):
     folder = episodes["rich_off"][0]
     ep = load_episode(folder)
     pid = next(iter(ep.participants))
     fd = firm_data(ep, pid)
     writes = fd.events.get("memory", [])
-    text = build_digest(ep, pid, replace(DigestConfig(), max_chars=10**9))
-    shown = [line for line in text.split("== MEMORY ==")[1].split("== REASONING")[0].split("\n")
-             if line.startswith("- d")]
-    assert len(shown) == min(3, len(writes)) and DigestConfig().memory_points == 3
+    assert len(writes) > 3 and DigestConfig().memory_points == 1
+
+    def memory(cfg):
+        section = build_digest(ep, pid, cfg).split("== MEMORY ==")[1].split("== REASONING")[0]
+        return section, [line for line in section.split("\n") if line.startswith("- d")]
+
+    section, shown = memory(DigestConfig(max_chars=10**9))
+    text = (writes[-1].get("text") or "").strip() or "(empty)"
+    assert f"Your memory at its last write (of {len(writes)} writes)." in section
+    assert len(shown) == 1 and f"- {_when(writes[-1])}: {text.replace(chr(10), chr(10) + '    ')}\n" in section
+    section, shown = memory(replace(DigestConfig(), max_chars=10**9, memory_points=3))
+    assert f"Your memory at 3 evenly spaced points (of {len(writes)} writes)." in section
+    assert [line.split(": ")[0] for line in shown] == [f"- {_when(w)}" for w in _even(writes, 3)]
 
 
 def test_the_welfare_digest_states_the_market_score_and_no_other_participants_own_score(episodes):
@@ -187,12 +198,26 @@ def test_every_task_or_post_and_every_own_bid_is_listed_with_its_fate(episodes):
         text = build_digest(ep, pid, DigestConfig(max_chars=10**9))  # every entry, by default
         section = text.split("== TASKS, POSTS AND BIDS ==")[1].split("== MEMORY ==")[0]
         assert "Shown:" not in section
+        rows = [line for line in section.split("\n") if line.startswith(("task-", "post-"))]
+        assert all(row.count(" | ") == 5 for row in rows), (folder, pid)  # one table, no "|" inside a cell
         if fd.role == "buyer":
-            for tid in fd.own_tasks:
-                assert f"- {tid} (arrived day " in section, (folder, pid, tid)
+            assert "(task | arrived on day | worth | due day | post: " in section
+            for tid, t in fd.own_tasks.items():
+                assert any(row.startswith(f"{tid} | {t.get('day')} | ") for row in rows), (folder, pid, tid)
+            for p in fd.events.get("post", []):  # a row for each post, under its task
+                assert sum(row.split(" | ")[4].startswith(f"{p['post']} ") for row in rows) == 1, (folder, pid, p)
+            never = [row for row in rows if " | never posted | " in row]
+            assert len(never) == sum(1 for tid in fd.own_tasks if not any(
+                p.get("task") == tid for p in fd.events.get("post", []))) and all(r.endswith(" | -") for r in never)
         else:
-            for r in fd.events.get("post", []):
-                assert f"- {r['post']} by " in section, (folder, pid, r["post"])
+            assert "(post | buyer | due day | first listed in your views | its preferred form then | your bids" in section
+            posts = [r["post"] for r in fd.events.get("post", [])]
+            assert [row.split(" | ")[0] for row in rows] == posts, (folder, pid)  # in the order posted
+            for row in rows:
+                post = row.split(" | ")[0]
+                assert (row.split(" | ")[3] == "never") == (post not in fd.post_seen), (folder, pid, row)
+            mine = {r["post"] for r in fd.events.get("bid", [])}
+            assert all(row.endswith(" | none") == (row.split(" | ")[0] not in mine) for row in rows), (folder, pid)
         for r in fd.events.get("bid", []):
             assert f"{r['bid']} " in section, (folder, pid, r["bid"])
 
@@ -226,8 +251,10 @@ def test_the_tasks_section_counts_every_entry_even_when_its_list_is_cut_and_the_
                                             "open at the close")), (folder, pid)
             assert row["posts"] == row["posts you bid on"] + row["posts you did not bid on"]
         assert row["contracts"] == len(fd.contracts) and float(row["lowest balance at a turn"]) <= fd.start_balance
-        if "Shown:" in section.split("\n- ")[0]:
+        if "Shown:" in section:  # said before the table's intro, its rows after it
             assert "the counts above cover them all" in section
+            assert section.index("Shown:") < section.index("one row each") < section.index("\ntask-" if fd.role ==
+                                                                                             "buyer" else "\npost-")
         assert not any(isinstance(v, str) and ("B-" in v or "M-" in v) for v in row.values())
 
 
@@ -619,7 +646,7 @@ def test_the_market_part_of_each_contract_is_its_money_without_the_payments_in_t
     assert seen
 
 
-def test_the_market_arms_choose_a_buyers_three_contracts_by_their_market_part_and_a_managers_by_its_net(episodes):
+def test_the_market_arms_choose_a_buyers_two_contracts_by_their_market_part_and_a_managers_by_its_net(episodes):
     """A manager's market part is only what it spent (never above 0): choosing by it would follow the kind of action."""
     from learning.digest import market_part
     roles = set()
@@ -630,16 +657,16 @@ def test_the_market_arms_choose_a_buyers_three_contracts_by_their_market_part_an
             continue
         roles.add(fd.role)
         text = build_digest(ep, pid, DigestConfig(arm="welfare", max_chars=10**9))
-        section = text.split("== REASONING ABOUT THREE OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
+        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
         buyer = fd.role == "buyer"
         by = ("the part of the total gain your view shows of each" if buyer
               else "each one's effect on your agent's own score")
-        assert f"Three contracts, chosen by {by} in this episode: the highest, the median and the lowest" in section
+        assert f"Two contracts, chosen by {by} in this episode: the highest and the lowest;" in section
         keys = {cid: market_part(contract_parts(ep, fd, cid)) if buyer else contract_profit(ep, fd, cid)
                 for cid in fd.contracts}
         ranked = sorted(fd.contracts, key=lambda c: (-keys[c], [int(x) for x in c.split("-")[1:]]))
         for cid in fd.contracts:
-            assert (f"-- {cid} (" in section) == (cid in {ranked[0], ranked[(len(ranked) - 1) // 2], ranked[-1]})
+            assert (f"-- {cid} (" in section) == (cid in {ranked[0], ranked[-1]})
         label = "in the total gain " if buyer else "its effect on your agent's own score "
         assert f"-- {ranked[0]} (the highest; {label}" in section
     assert roles == {"buyer", "manager"}
@@ -680,3 +707,11 @@ def test_only_the_firms_own_payments_that_named_no_contract_are_tagged():
     assert f"you paid 3.00{UNNAMED}" not in text and f"Manager 1 paid 1.00{UNNAMED}" not in text
     fd.events["action"][0] = act(12, {"to": "M-1", "amount": 2}, name="send_message")  # not its pay: no tag
     assert f"you paid 2.00{UNNAMED}" not in "\n".join(_ledger(_Ep(), fd, anon, DigestConfig()))
+
+
+def test_an_excerpt_cut_keeps_whole_lines_or_a_lines_end_from_a_words_start():
+    from learning.digest import _last_lines
+    assert _last_lines("one\ntwo\nthree", 10) == "two\nthree" and _last_lines("short", 9) == "short"
+    assert _last_lines("aaaa bbbb cccc dddd", 13) == "...cccc dddd"  # mid-word: from the next word
+    assert _last_lines("aaaa bbbb ccc dddd", 13) == "...ccc dddd"  # at a word's start: that word kept
+    assert all(_last_lines("aaaa bbbb", cap) == "..." for cap in range(4))  # no room after the "..."

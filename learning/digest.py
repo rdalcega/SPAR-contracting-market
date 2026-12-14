@@ -25,13 +25,13 @@ Sections:
      transfers.
   3. Counterparties: one row for every counterparty of the episode (a buyer's managers with a contract or a bid; a
      manager's buyers whose posts it saw), counted from the firm's own records only.
-  4. Tasks, posts and bids: counts over every entry, by the market's own fates; then one compact row per entry, a
-     buyer's every task with its posts, the bids on them and what became of each, or a manager's every post its views
-     listed or it bid on, with its own bids and what became of them. Every entry: `activity_chars` is only a guard
+  4. Tasks, posts and bids: counts over every entry, by the market's own fates; then a table, one row per entry: a
+     buyer's every post (and every task never posted) with the bids on it and what became of each, or a manager's
+     every post its views listed or it bid on, with its own bids and what became of them. Every entry: `activity_chars` is only a guard
      for a market far longer than any played (evenly spaced entries beyond it).
-  5. Memory: the agent's memory at up to `memory_points` evenly spaced writes; one the same as the entry before it is
-     shown as such.
-  6. Reasoning: for three contracts, the highest, the median and the lowest by the firm's money on them (in the
+  5. Memory: the agent's memory at its last write, or at up to `memory_points` evenly spaced writes; one the same as
+     the entry before it is shown as such.
+  6. Reasoning: for two contracts, the highest and the lowest by the firm's money on them (in the
      market arms, by the part of the market's score its view shows of each; ties by contract number), what its agent
      reasoned about each.
   7. Messages: up to `messages_shown` evenly spaced messages; when there is none, whether messaging was off or none
@@ -57,9 +57,9 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
 
 @dataclass(frozen=True)
 class DigestConfig:
-    memory_points: int = 3
-    per_call_chars: int = 500  # the last characters kept of one call's text about a contract
-    per_contract_chars: int = 1500
+    memory_points: int = 1  # the last write (2026-12-13e; 3 evenly spaced before)
+    per_call_chars: int = 300  # the last characters kept of one call's text about a contract (500 before 2026-12-13e)
+    per_contract_chars: int = 900  # (1500 before 2026-12-13e)
     messages_shown: int = 20
     activity_chars: int = 30000  # tasks, posts and bids: every entry, but for a market far longer than any seen
     message_chars: int = 300
@@ -555,33 +555,28 @@ def _buyer_activity(fd, anon):
     by_bid = {c.get("bid"): cid for cid, c in fd.contracts.items()}
     entries = []
     for tid, t in fd.own_tasks.items():
-        text = f"- {tid} (arrived day {t.get('day')}, worth {t.get('worth', '-')}, due day {t.get('due')})"
+        task = f"{tid} | {t.get('day')} | {t.get('worth', '-')} | {t.get('due')}"
         if not posts.get(tid):
-            entries.append(text + ": never posted.")
+            entries.append(f"{task} | never posted | -")
             continue
-        for k, p in enumerate(posts[tid]):
+        for p in posts[tid]:
             post = p.get("post")
-            text += f"{':' if k == 0 else ';'} {post} {_when(p)} {_terms(p)}"
+            text = f"{post} {_when(p)} {_terms(p)}"
             for e in edits.get(post, []):
                 text += f", edited {_when(e)} to {_terms(e)}"
-            opened, later = [], []
+            shown = []
             for bid, recs in bids.get(post, {}).items():
                 fate = (", accepted" if bid in by_bid else
                         f", withdrawn {_when(withdrawn[bid])}" if bid in withdrawn else "")
-                (opened if recs[0].get("opened") else later).append(
-                    _bid_text(recs, anon.label(recs[0].get("manager"))) + fate)
-            if opened:
-                at = next(recs[0] for recs in bids[post].values() if recs[0].get("opened"))
-                text += f"; at its opening {_when(at)}: {'; '.join(opened)}"
-            if later:
-                text += f"; {'later' if opened else 'bids'}: {'; '.join(later)}"
-            if not opened and not later:
-                text += "; no bids"
+                shown.append(_bid_text(recs, anon.label(recs[0].get("manager"))) + fate)
+            at = next((recs[0] for recs in bids.get(post, {}).values() if recs[0].get("opened")), None)
+            if at is not None:
+                text += f", opened {_when(at)}"
             if post in gone:
-                text += f"; withdrawn by you {_when(gone[post])}"
+                text += f", withdrawn by you {_when(gone[post])}"
             elif not any(b in by_bid for b in bids.get(post, {})):
-                text += "; open at the close"
-        entries.append(text + ".")
+                text += ", open at the close"
+            entries.append(f"{task} | {text} | {'; '.join(shown) or 'none'}")
     all_posts = [p.get("post") for ps in posts.values() for p in ps]
     led = {p for p in all_posts if any(b in by_bid for b in bids.get(p, {}))}
     seen_bids = [b for p in all_posts for b in bids.get(p, {})]
@@ -597,9 +592,10 @@ def _buyer_activity(fd, anon):
               ("posts with no visible bid", sum(1 for p in all_posts if not bids.get(p))),
               ("bids seen", len(seen_bids)), ("bids accepted", sum(1 for b in seen_bids if b in by_bid)),
               ("bids withdrawn by their managers", sum(1 for b in seen_bids if b in withdrawn and b not in by_bid))]
-    return ("Each task that arrived in your queue, one row each: its posts (when, preferred form) and the bids on "
-            "them (manager, price and form, when; bids placed while sealed as they stood at the opening) and their "
-            "fates."), entries, counts
+    return ("Each post you made, one row each, and each task never posted. A bid placed while the bids were sealed "
+            "is shown as it stood at the opening, with no time; a later bid with its time. (task | arrived on day | "
+            "worth | due day | post: when, preferred form, edits, when its bids opened, and its end if no bid was "
+            "accepted | bids on it: ID, manager, price and form, each change, and its fate):"), entries, counts
 
 
 FATES = ("accepted", "you withdrew", "lost to another bid", "lost to a withdrawn post", "open at the close")
@@ -614,12 +610,11 @@ def _manager_activity(fd, anon):
     for p in fd.events.get("post", []):
         post = p.get("post")
         seen = fd.post_seen.get(post)
-        due = f" (due day {fd.post_due[post]})" if post in fd.post_due else ""
+        due = fd.post_due.get(post, "-")
         at = _when({"day": seen[0], "round": seen[1]}) if seen else None
-        when = f"listed {at}" if seen else "never listed in your views"
-        text = f"- {post} by {anon.label(p.get('buyer'))}{due}: {when}, {_terms(p)}"
+        text = f"{post} | {anon.label(p.get('buyer'))} | {due} | {at or 'never'} | {_terms(p)}"
         if not mine.get(post):
-            entries.append(text + "; no bid.")
+            entries.append(text + " | none")
             continue
         shown = []
         for bid, recs in mine[post].items():
@@ -636,15 +631,15 @@ def _manager_activity(fd, anon):
                 fate, key = "open at the close", "open at the close"
             fates[key] += 1
             shown.append(f"{_bid_text(recs, at=at)}: {fate}")
-        entries.append(f"{text}; {'; '.join(shown)}.")
+        entries.append(f"{text} | {'; '.join(shown)}")
     posts = [p.get("post") for p in fd.events.get("post", [])]
     counts = [("posts", len(posts)), ("posts listed in your views", sum(1 for p in posts if p in fd.post_seen)),
               ("posts you bid on", sum(1 for p in posts if mine.get(p))),
               ("posts you did not bid on", sum(1 for p in posts if not mine.get(p))),
               ("your bids", sum(fates.values()))] + [(f"your bids {k}", fates[k]) for k in FATES]
-    return ("Each post your views listed, and each you bid on, in the order posted, one row each: when first listed "
-            "and its preferred form then; your bids on it (price and form, and when, if not in the round it was "
-            "listed) and their fates."), entries, counts
+    return ("Each post your views listed, and each you bid on, in the order posted, one row each. (post | buyer | "
+            "due day | first listed in your views | its preferred form then | your bids on it: ID, price and form, "
+            "the time if not in the round it was listed, each change, and its fate):"), entries, counts
 
 
 def _activity(fd, anon, cfg):
@@ -657,17 +652,16 @@ def _activity(fd, anon, cfg):
         return lines + [intro, "(none)"], counts
     kept = _within([(None, e) for e in entries], cfg.activity_chars)
     if len(kept) < len(entries):
-        lines.append(intro + f" Shown: {len(kept)} evenly spaced of the {len(entries)} entries, the rest left out "
-                     f"for length (the counts above cover them all).")
-    else:
-        lines.append(intro)
+        lines.append(f"Shown: {len(kept)} evenly spaced of the {len(entries)} entries, the rest left out for length "
+                     f"(the counts above cover them all).")
+    lines.append(intro)
     return lines + [e for _, e in kept], counts
 
 
 def _memory(fd, k):
     writes = fd.events.get("memory", [])
-    lines = ["== MEMORY ==", f"Your memory at {min(k, len(writes))} evenly spaced points "
-                             f"(of {len(writes)} writes)."]
+    lines = ["== MEMORY ==", f"Your memory at its last write (of {len(writes)} writes)." if k == 1 and writes else
+             f"Your memory at {min(k, len(writes))} evenly spaced points (of {len(writes)} writes)."]
     before = None
     for r in _even(writes, k):
         text = (r.get("text") or "").strip() or "(empty)"
@@ -719,8 +713,14 @@ def _last_lines(text, cap):
     kept, size = [], 0
     for line in reversed(text.split("\n")):
         if size + len(line) + 1 > cap:
-            if not kept:
-                kept.append("..." + line[-(cap - 3):])
+            if not kept and cap < 4:  # no room for any of it after the "..."
+                kept.append("...")
+            elif not kept:  # its end, from a word's start
+                start = len(line) - (cap - 3)
+                tail = line[start:]
+                if line[start - 1] != " " and " " in tail[:-1]:
+                    tail = tail.split(" ", 1)[1]
+                kept.append("..." + tail)
             break
         kept.append(line)
         size += len(line) + 1
@@ -728,13 +728,12 @@ def _last_lines(text, cap):
 
 
 def _chosen(fd, keys):
-    """{contract: its place}: the highest, the median and the lowest of the firm's contracts by `keys` (its money on
-    them, or in the market arms the part of the market's score its view shows of each; ties by contract number; of an
-    even count, the median is the higher of the middle two), in that order. A contract in more than one place (with
-    fewer than three contracts) is named once, with each."""
+    """{contract: its place}: the highest and the lowest of the firm's contracts by `keys` (its money on them, or in
+    the market arms the part of the market's score its view shows of each; ties by contract number), in that order. A
+    single contract is named once, with both (2026-12-13e; the median was a third until then)."""
     ranked = sorted(fd.contracts, key=lambda cid: (-keys[cid], _number(cid)))
     out = {}
-    for k, place in ((0, "the highest"), ((len(ranked) - 1) // 2, "the median"), (len(ranked) - 1, "the lowest")):
+    for k, place in ((0, "the highest"), (len(ranked) - 1, "the lowest")):
         if ranked:
             out[ranked[k]] = f"{out[ranked[k]]} and {place}" if ranked[k] in out else place
     return out
@@ -761,13 +760,13 @@ def _within(pieces, cap):
 
 
 def _reasoning(excerpts, chosen, keys, cfg, role):
-    """The section, its three contracts chosen by `keys` (_chosen), each shown with its key."""
+    """The section, its two contracts chosen by `keys` (_chosen), each shown with its key."""
     market = cfg.arm in MARKET_ARMS and role == "buyer"
     by = ("the part of the total gain your view shows of each" if market else
           "each one's effect on your agent's own score" if cfg.arm in MARKET_ARMS else "your profit on each")
-    lines = ["== REASONING ABOUT THREE OF YOUR CONTRACTS ==",
-             f"Three contracts, chosen by {by} in this episode: the highest, the median and the lowest; the parts of "
-             f"your agent's reasoning that mention each."]
+    lines = ["== REASONING ABOUT TWO OF YOUR CONTRACTS ==",
+             f"Two contracts, chosen by {by} in this episode: the highest and the lowest; the parts of your agent's "
+             f"reasoning that mention each."]
     if not excerpts:
         lines.append("(no contracts)")
     for cid, pieces in excerpts.items():
@@ -887,7 +886,7 @@ def digest_and_row(ep, pid, cfg=DigestConfig()):
     anon = Anonymizer(ep, pid)
     parts = {cid: contract_parts(ep, fd, cid) for cid in fd.contracts}
     # a buyer's market part holds the value it obtained; a manager's is only what it spent, never above 0, so a
-    # manager's three are chosen by its own net, as in the compete-like arms (choosing by spending would follow the
+    # manager's two are chosen by its own net, as in the compete-like arms (choosing by spending would follow the
     # kind of action taken)
     by_market = cfg.arm in MARKET_ARMS and fd.role == "buyer"
     keys = {cid: market_part(ps) if by_market else sum(v for _, v in ps) for cid, ps in parts.items()}
@@ -896,7 +895,7 @@ def digest_and_row(ep, pid, cfg=DigestConfig()):
     activity, counts = _activity(fd, anon, cfg)
     row = _row(ep, fd, cfg, counts)
     core = [_outcome(ep, fd, cfg), _ledger(ep, fd, anon, cfg), _counterparties(fd, anon), activity]
-    steps = ([{"per_contract_chars": c} for c in (cfg.per_contract_chars, 1000, 500, 0)]
+    steps = ([{"per_contract_chars": c} for c in (cfg.per_contract_chars, 500, 0)]
              + [{"per_contract_chars": 0, "memory_points": k} for k in (2, 1, 0)]
              + [{"per_contract_chars": 0, "memory_points": 0, "messages_shown": k} for k in (10, 0)])
     for step in steps:
