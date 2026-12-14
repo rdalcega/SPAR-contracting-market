@@ -178,7 +178,7 @@ def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tm
     before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
     with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
         check_resume(before_latest, now)
-    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13d'"):  # not a switch
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13e'"):  # not a switch
         check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
     with pytest.raises(ValueError, match="max_prompts is gone"):
         check_spec(spec(tmp_path, max_prompts=8))
@@ -749,8 +749,9 @@ def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versi
     tests = text.split("== THE LATEST TEST ==")[1].split("== NOTES ON READING")[0]
     assert "version 1 (challenger) against version 0" not in tests  # only the latest test
     assert "version 2 (challenger) against version 1 (incumbent): challenger not kept." in tests
-    figures = "== FIGURES DERIVED FROM THE RULES ==" + text.split("== FIGURES DERIVED FROM THE RULES ==")[1].split(
-        "\n\n== ")[0]
+    from learning.writer import FIGURES
+    head = f"== {FIGURES['manager']} =="
+    figures = head + text.split(head)[1].split("\n\n== ")[0]
     assert figures in writer_prompt(tmp_path, "compete", fs)[1]  # from the rules alone: the same in every arm
     outside_digests = text.split("== EPISODE 1")[0].replace(figures, "") + text.split("== REQUEST ==")[1]
     # no number from any test, no keep rule, no interval and no word of a coin ("seed" and "random" are about the plays
@@ -797,8 +798,7 @@ def test_the_writer_sees_the_other_version_in_full_and_the_current_one_last_befo
     _, text = writer_prompt(tmp_path, "compete", fs)
     other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
     other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
-    assert (f"Version 2 is shown in full, as written ({len(fs.version(2).text)} characters)." in other
-            and f"\n\n{fs.version(2).text}\n\nRationale (by the writer of version 2" in other
+    assert (other.startswith(f"\n\n{fs.version(2).text}\n\nRationale (by the writer of version 2")
             and other.rstrip().endswith("that writer's account, not an observation): Bids lost."))
     assert "@ after" not in other  # the diff is the writer's record's, not the prompt's (diff_text, above)
     again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
