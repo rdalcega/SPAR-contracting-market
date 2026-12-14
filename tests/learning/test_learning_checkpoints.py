@@ -34,6 +34,8 @@ def test_a_checkpoint_is_every_firms_current_version_once_that_generation_was_de
         assert fs.version(after[1][firm]).generation <= 1 and after[1][firm] < after[2][firm]
     with pytest.raises(ValueError, match="not 3"):
         checkpoints.versions_after(state, 3)
+    state.step = "written"  # generation 3 under way: generation 2 is still decided
+    assert checkpoints.versions_after(state, 2) == after[2]
 
 
 def test_every_checkpoint_plays_every_seed_with_its_own_instructions_in_each_seat(learned, tmp_path):

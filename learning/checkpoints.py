@@ -50,10 +50,8 @@ def seeds(n):
 
 def versions_after(state, g):
     """{firm: version id} of every firm's current version once generation g was decided."""
-    if not 0 <= g <= state.generation:
+    if not 0 <= g <= state.generation:  # state.generation moves on only once a generation is decided (loop.py)
         raise ValueError(f"the run has decided generations 0 to {state.generation}, not {g}")
-    if g == state.generation and state.step != "decided" and g > 0:
-        raise ValueError(f"generation {g} of the run is not decided yet")
     out = {}
     for firm in design.FIRMS:
         fs = state.firms[lineage.firm_key(firm)]

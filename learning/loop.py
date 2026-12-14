@@ -168,9 +168,10 @@ def check_spec(spec):
     return spec
 
 
-def _yoked(spec, g):
+def _yoked(spec, g, tracker):
     """{firm: kept} from the yoked run's decision for generation g, read from its state file. Waits (polling every
-    YOKE_POLL_S) until that run has decided g, saying once that it waits."""
+    YOKE_POLL_S) until that run has decided g, saying once that it waits. A pause of this run (an operator's SIGTERM
+    on the VM, cloud/run.py) ends the wait with Paused, as it stops the run's episodes."""
     path = os.path.join(spec["out"], spec["yoke"], "state.json")
     said = False
     while True:
@@ -184,7 +185,7 @@ def _yoked(spec, g):
         if not said:
             _say(f"{spec['name']}: generation {g} waits for {spec['yoke']}'s decision, which it copies")
             said = True
-        time.sleep(YOKE_POLL_S)
+        tracker.sleep(YOKE_POLL_S)  # raises Paused once the run is paused
 
 
 def _not_ok(folders):
@@ -289,7 +290,7 @@ def _run(spec, writer_factory, limiter):
             has = {firm: state.firms[firm_key(firm)].candidate is not None for firm in design.FIRMS}
             decisions = decide(episodes, compared, spec["arm"], spec["margin"], spec["margin_in_se"],
                                spec["sham_p"], sham_seed=f"{spec['name']}|{g}", has_revision=has,
-                               loss_weight=spec["loss_weight"], yoked=_yoked(spec, g) if spec["yoke"] else None)
+                               loss_weight=spec["loss_weight"], yoked=_yoked(spec, g, tracker) if spec["yoke"] else None)
             entry = {"generation": g, "step": "decided", "seeds": seeds, "decisions": {}}
             for firm, d in decisions.items():
                 fs = state.firms[firm_key(firm)]

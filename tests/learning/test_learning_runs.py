@@ -913,7 +913,8 @@ def test_a_yoke_is_refused_outside_sham_on_itself_and_onto_a_sham_run(tmp_path):
     (tmp_path / "s2").mkdir()
     lineage.save(other, str(tmp_path / "s2" / "state.json"))
     with pytest.raises(ValueError, match="is a sham run"):
-        loop._yoked(check_spec(spec(tmp_path, "s", arm="sham", yoke="s2")), 1)
+        loop._yoked(check_spec(spec(tmp_path, "s", arm="sham", yoke="s2")), 1,
+                    episodes.RunTracker(1.0, str(tmp_path / "spend.json")))
 
 
 def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(tmp_path, monkeypatch):
@@ -924,7 +925,8 @@ def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(t
     state = lineage.RunState(spec={"arm": "compete"})
     lineage.save(state, str(tmp_path / "c" / "state.json"))
     got = {}
-    t = threading.Thread(target=lambda: got.update(loop._yoked(s, 1)))
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    t = threading.Thread(target=lambda: got.update(loop._yoked(s, 1, tracker)))
     t.start()
     t.join(0.3)
     assert t.is_alive() and not got  # generation 1 not decided yet: still waiting
@@ -933,6 +935,27 @@ def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(t
     lineage.save(state, str(tmp_path / "c" / "state.json"))
     t.join(5)
     assert not t.is_alive() and got == {f: f == ("manager", 2) for f in design.FIRMS}
+
+
+def test_a_pause_ends_a_yoked_runs_wait(tmp_path, monkeypatch):
+    from learning import loop
+    monkeypatch.setattr(loop, "YOKE_POLL_S", 30)  # the pause, not the next poll, must end the wait
+    s = check_spec(spec(tmp_path, "s", arm="sham", yoke="c"))
+    tracker = episodes.RunTracker(1.0, str(tmp_path / "spend.json"))
+    raised = []
+
+    def wait():
+        try:
+            loop._yoked(s, 1, tracker)
+        except episodes.Paused as e:
+            raised.append(e)
+    t = threading.Thread(target=wait)
+    t.start()
+    t.join(0.2)
+    assert t.is_alive()  # the run it copies has not even started
+    tracker.pause("operator", "stopped by the supervisor (SIGTERM)")
+    t.join(5)
+    assert not t.is_alive() and raised and "operator" in str(raised[0])
 
 
 # --- writer retries --------------------------------------------------------------------------------------------
