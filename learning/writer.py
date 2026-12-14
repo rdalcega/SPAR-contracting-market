@@ -115,8 +115,8 @@ SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 # new challenger is said in HOW VERSIONS ARE TESTED.
 REQUEST = (
     "Revise your firm's instructions to raise {goal}. Write your firm's revised instructions in full. The current "
-    "instructions, repeated above in the section \"{again}\", are {length} characters long, {room}"
-    "{lengths}. The instructions must be at most {cap} characters long and not "
+    "instructions, repeated above in the section \"{again}\", are {length} characters long, {room} under the "
+    "limit{lengths}. The instructions must be at most {cap} characters long and not "
     "empty, and must not name participants (their IDs change every market). Their length is counted on the text "
     "between the instruction tags, after spaces and blank lines at its start and end are removed and any participant "
     "ID is replaced by \"another participant\"; every other character counts, line breaks and tabs included. Put the "
@@ -650,7 +650,7 @@ def messages(rules, versions, current, digests, cap=CAP, arm="compete", loss_wei
         parts += [f"== {LENGTHS} ==", lengths]
     parts += ["== REQUEST ==", REQUEST.format(
         cap=cap, goal=request_goal(arm, loss_weight), shown=SHOWN if arm in MARKET_ARMS else "", length=length,
-        room=f"{cap - length} under the limit" if length <= cap else f"{length - cap} over the limit", again=AGAIN,
+        room=max(cap - length, 0), again=AGAIN,
         lengths=" (the length of each of their lines is listed just above)" if lengths else "")]
     return [{"role": "user", "content": "\n\n".join(parts)}]
 

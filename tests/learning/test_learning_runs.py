@@ -1015,10 +1015,3 @@ def test_a_run_records_a_revision_used_over_the_cap_and_plays_it(tmp_path):
     record = yaml.safe_load((tmp_path / "r" / "g01" / "writer" / "buyer_0.yaml").read_text())
     assert record["ok"] and record["over_cap"] == 3040 and len(record["attempts"]) == 3
 
-
-def test_after_a_revision_used_over_the_cap_the_next_request_says_by_how_much_it_is_over(tmp_path):
-    def factory(firm, g, trk):
-        return lambda msgs: "<instructions>" + "y" * 3040 + "</instructions><rationale>r</rationale>"
-    run_loop(spec(tmp_path, generations=2, arm="sham", sham_p=1.0), writer_factory=factory)  # every revision kept
-    record = yaml.safe_load((tmp_path / "r" / "g02" / "writer" / "buyer_0.yaml").read_text())
-    assert "are 3040 characters long, 40 over the limit" in record["attempts"][0]["messages"][0]["content"]
