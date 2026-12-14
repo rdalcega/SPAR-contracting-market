@@ -6,6 +6,8 @@ from learning.digest import DigestConfig, _even, _when, build_digest
 from learning.firm import contract_parts, contract_profit, firm_data
 from learning.logs import load_episode
 
+REASONING = "== REASONING ABOUT TWO CONTRACTS AND ONE BIDDING TURN =="
+
 
 def cases(episodes, names=None):
     for name, folders in episodes.items():
@@ -36,43 +38,94 @@ def test_the_digest_holds_its_sections_in_order(episodes):
     for name, folder, pid in cases(episodes):
         text = build_digest(load_episode(folder), pid)
         heads = ["== OUTCOME ==", "== CONTRACTS ==", "== COUNTERPARTIES ==", "== TASKS, POSTS AND BIDS ==",
-                 "== MEMORY ==", "== REASONING ABOUT TWO OF YOUR CONTRACTS ==", "== MESSAGES =="]
+                 "== MEMORY ==", REASONING, "== MESSAGES =="]
         positions = [text.find(h) for h in heads]
         assert all(p >= 0 for p in positions) and positions == sorted(positions), (name, folder, pid)
         # the messages section is always there, and says why it is empty
         assert ("None: messaging was off in this market." in text) == name.endswith("_off"), (name, folder, pid)
 
 
-def test_reasoning_is_shown_for_the_highest_and_the_lowest_contract_only(episodes):
+def test_reasoning_shows_two_contracts_chosen_at_random_the_same_on_every_rebuild(episodes):
+    from learning.digest import _chosen, _rng
     for _, folder, pid in cases(episodes, {"rich_off", "rich_all"}):
         ep = load_episode(folder)
         fd = firm_data(ep, pid)
         if not fd.contracts:
             continue
         text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
-        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
-        assert "Two contracts, chosen by your profit on each in this episode: the highest and the lowest;" in section
-        assert "median" not in section and "best" not in section.split("--")[0].lower()
-        profits = {cid: contract_profit(ep, fd, cid) for cid in fd.contracts}
-        ranked = sorted(fd.contracts, key=lambda c: (-profits[c], [int(x) for x in c.split("-")[1:]]))
-        chosen = {ranked[0], ranked[-1]}
+        assert build_digest(load_episode(folder), pid, DigestConfig(max_chars=10**9)) == text  # reproducible
+        section = text.split(REASONING)[1].split("== MESSAGES ==")[0]
+        assert "Two of your contracts, chosen at random, with the parts of your agent's reasoning" in section
+        assert "highest" not in section.split("--")[0] and "lowest" not in section.split("--")[0]
+        chosen = _chosen(fd, _rng(ep, pid))
+        assert len(chosen) == min(2, len(fd.contracts))
         for cid in fd.contracts:
             assert (f"-- {cid} (" in section) == (cid in chosen), (folder, pid, cid)
-        assert f"-- {ranked[0]} (the highest" in section and f"the lowest; your profit on it {profits[ranked[-1]]:.2f}" \
-            in section
+            if cid in chosen:
+                assert f"-- {cid} (your profit on it {contract_profit(ep, fd, cid):.2f}):" in section
 
 
-def test_the_two_contracts_are_chosen_by_a_stated_rule_ties_by_number():
+def test_the_two_contracts_are_drawn_without_regard_to_outcome_and_shown_in_contract_order():
+    import random
     from learning.digest import _chosen
     from learning.firm import FirmData
     firm = lambda *ks: FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0,  # noqa: E731
                                 contracts={f"contract-{k}": {} for k in ks})
-    profits = {"contract-3": 5.0, "contract-1": 5.0, "contract-2": -1.0, "contract-10": -1.0, "contract-4": 0.0}
-    assert _chosen(firm(3, 1, 2, 10, 4), profits) == {"contract-1": "the highest", "contract-10": "the lowest"}
-    # ranked 1, 3, 4, 2, 10: ties by number, at both ends; the highest first
-    assert list(_chosen(firm(1, 2), {"contract-1": 1.0, "contract-2": 2.0})) == ["contract-2", "contract-1"]
-    assert _chosen(firm(7), {"contract-7": 3.0}) == {"contract-7": "the highest and the lowest"}  # named once
-    assert _chosen(firm(), {}) == {}
+    five = firm(3, 1, 2, 10, 4)
+    drawn = [_chosen(five, random.Random(k)) for k in range(200)]
+    assert all(len(d) == 2 and d == sorted(d, key=lambda c: int(c.split("-")[1])) for d in drawn)
+    assert {c for d in drawn for c in d} == set(five.contracts)  # every contract can be drawn
+    assert _chosen(five, random.Random(7)) == _chosen(five, random.Random(7))
+    assert _chosen(firm(7), random.Random(1)) == ["contract-7"] and _chosen(firm(), random.Random(1)) == []
+
+
+def test_the_bidding_turn_is_one_in_which_posts_were_first_listed_or_their_bids_first_visible(episodes):
+    from learning.digest import _bid_turn, _rng
+    for _, folder, pid in cases(episodes, {"rich_off", "rich_all"}):
+        ep = load_episode(folder)
+        fd = firm_data(ep, pid)
+        turn = _bid_turn(fd, _rng(ep, pid))
+        text = build_digest(ep, pid, DigestConfig(max_chars=10**9)).split(REASONING)[1].split("== MESSAGES ==")[0]
+        if turn is None:
+            assert "-- the bidding turn: none" in text
+            continue
+        call, lines, _ = turn
+        if fd.role == "manager":
+            assert (call.day, call.round) in {tuple(t) for t in fd.post_seen.values()} and lines
+        else:  # a turn in which one of the buyer's posts had a visible bid
+            assert any((call.day, call.round) >= (r["day"], r["round"]) if r.get("opened") else call.n > r["n"]
+                       for r in fd.events.get("bid", [])) and lines
+        assert f"-- the bidding turn [{_when(vars(call))}, {call.call}]" in text
+
+
+def test_the_bidding_turn_holds_the_lines_about_the_posts_of_that_turn_only():
+    import random
+    from types import SimpleNamespace as Call
+    from learning.digest import _bid_turn
+    from learning.firm import FirmData
+    turn = lambda day, rnd, text, n=0: Call(day=day, round=rnd, call="decide", step=0, reasoning=text, text="",  # noqa
+                                            n=n)
+    manager = FirmData("M-000", "manager", 0, 1.0, 0.0, None, None, None, 0, calls=[
+        turn(2, 1, "I will bid 20 on post-3 because it fits.\npost-3: open\nI will skip post-9 since it is late."),
+        turn(3, 1, "I will bid on post-3 later."),  # not a turn in which a post was first listed
+        turn(4, 2, "Nothing to do.")])
+    manager.post_seen = {"post-3": (2, 1), "post-5": (4, 2)}
+    assert _bid_turn(manager, random.Random(0))[:2] == (manager.calls[0], "I will bid 20 on post-3 because it fits.")
+    buyer = FirmData("B-001", "buyer", 0, 1.0, 0.0, None, None, None, 0, calls=[
+        turn(4, 3, "I'll wait for bid-12.", 10), turn(5, 1, "I'll accept bid-12 since task-7 needs it.", 30),
+        turn(6, 1, "I'll accept bid-12 now.", 50)],
+        events={"bid": [{"bid": "bid-12", "post": "post-7", "opened": True, "day": 5, "round": 1, "n": 5},
+                        {"bid": "bid-12", "post": "post-7", "day": 5, "round": 2, "n": 40}]})
+    # opened: dated at the opening, with the log number of its placing (5, before the sealed turn d4r3)
+    assert _bid_turn(buyer, random.Random(0))[:2] == (buyer.calls[1], "I'll accept bid-12 since task-7 needs it.")
+    buyer.events["bid"][0] |= {"n": 20}
+    buyer.events["bid"][0].pop("opened")  # a bid placed after the opening: the buyer's next turn, the same
+    assert _bid_turn(buyer, random.Random(0))[:2] == (buyer.calls[1], "I'll accept bid-12 since task-7 needs it.")
+    steps = [turn(5, 1, "Computing.", 30), turn(5, 1, "I'll accept bid-12 at once.", 31)]
+    buyer.calls = [buyer.calls[0], *steps, buyer.calls[2]]  # a turn of two steps: its later step counts too
+    assert _bid_turn(buyer, random.Random(0))[:2] == (steps[1], "I'll accept bid-12 at once.")
+    buyer.calls = [buyer.calls[0], steps[0], buyer.calls[3]]  # that turn does not mention it: the later one is not a first
+    assert _bid_turn(buyer, random.Random(0)) is None
 
 
 def test_excerpts_hold_only_paragraphs_about_their_contract(episodes):
@@ -80,7 +133,7 @@ def test_excerpts_hold_only_paragraphs_about_their_contract(episodes):
     line. An excerpt for contract-N may hold its own paragraph and lines naming its results, nothing else."""
     for _, folder, pid in cases(episodes, {"rich_off"}):
         text = build_digest(load_episode(folder), pid, DigestConfig(max_chars=10**9))
-        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1]
+        section = text.split(REASONING)[1].split("-- the bidding turn")[0]  # the contracts' excerpts
         current = None
         for line in section.split("\n"):
             if line.startswith("-- contract-"):
@@ -446,6 +499,7 @@ def test_every_counterparty_has_a_row_from_the_firms_own_records(episodes):
 
 
 def test_a_counterparty_row_counts_open_contracts_late_results_and_payments():
+    from market import config as market_config
     from learning.digest import _counterparties
     from learning.firm import FirmData
     fd = _sample_manager()
@@ -456,31 +510,46 @@ def test_a_counterparty_row_counts_open_contracts_late_results_and_payments():
                         {"bid": "bid-9", "post": "post-4", "manager": "M-000", "price": 20.0, "form": "plain",
                          "day": 3, "round": 1, "n": 0}]
     fd.post_seen = {"post-4": (2, 2)}
-    rows = _counterparties(fd, _Anon())
+    rows = _counterparties(_Ep(), fd, _Anon())
     assert rows[2] == ("- Buyer 1: 1 posts listed; your bids 1 (plain 1, escrow 0), won 1 (plain 1, escrow 0); mean "
                        "price 20.00 (1), won 20.00 (1); 1 contract; paid: full.")
     assert rows[3].startswith("- Buyer 2: 0 posts listed; your bids 0") and rows[3].endswith("paid: refunded.")
+    value = market_config.DEFAULTS["value"]
+    worth_of = lambda q, worth, late: worth * ((q - value["q0"]) / (10 - value["q0"])) ** value["exponent"] * (  # noqa
+        1 - value["late_decay"] * late)
     buyer = FirmData("B-001", "buyer", 0, 1.0, 50.0, None, None, 12, 3, contracts={
-        "contract-1": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 1, "round": 3, "bid": "bid-1"},
-        "contract-2": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 2, "round": 1, "bid": "bid-2"},
-        "contract-3": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 6, "round": 1, "bid": "bid-3"}},
-        settlement={"contract-1": {"receive_day": 5, "days_late": 2, "paid": 10.0},
-                    "contract-2": {"receive_day": 3, "days_late": 0, "paid": 4.0},
+        "contract-1": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 1, "round": 3, "bid": "bid-1",
+                       "task": "task-1"},
+        "contract-2": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 2, "round": 1, "bid": "bid-2",
+                       "task": "task-2"},
+        "contract-3": {"manager": "M-1", "form": "plain", "price": 10.0, "day": 6, "round": 1, "bid": "bid-3",
+                       "task": "task-3"}},
+        settlement={"contract-1": {"receive_day": 5, "days_late": 2, "paid": 10.0,
+                                   "realized_value": worth_of(7.4, 60, 2)},
+                    "contract-2": {"receive_day": 3, "days_late": 0, "paid": 4.0,
+                                   "realized_value": worth_of(8.2, 50, 0)},
                     "contract-3": {"receive_day": None, "paid": 0.0}},
-        events={"delivery": [{"contract": "contract-1", "stated_quality": 7.0, "day": 5, "round": 2},
-                             {"contract": "contract-2", "stated_quality": 8.0, "day": 3, "round": 1}],
+        own_tasks={"task-1": {"worth": 60}, "task-2": {"worth": 50}, "task-3": {"worth": 40}},
+        events={"delivery": [{"contract": "contract-1", "label": "R-1", "stated_quality": 9.0, "day": 4, "round": 1},
+                             {"contract": "contract-1", "label": "R-2", "stated_quality": 7.0, "day": 5, "round": 2},
+                             {"contract": "contract-2", "label": "R-3", "stated_quality": 8.0, "day": 3, "round": 1}],
                 "reading": [{"contract": "contract-1", "reading": 6.0}],
                 "post": [{"post": "post-1", "day": 1}, {"post": "post-2", "day": 1}, {"post": "post-3", "day": 5},
                          {"post": "post-4", "day": 10}],
                 "bid": [{"bid": "bid-1", "manager": "M-1", "day": 1}, {"bid": "bid-1", "manager": "M-1", "day": 2},
                         {"bid": "bid-2", "manager": "M-1", "day": 1}, {"bid": "bid-3", "manager": "M-1", "day": 5},
                         {"bid": "bid-9", "manager": "M-2", "day": 11}]})
-    rows = _counterparties(buyer, type("A", (), {"label": lambda self, p: {"M-1": "Manager 1",
+    rows = _counterparties(_Ep(), buyer, type("A", (), {"label": lambda self, p: {"M-1": "Manager 1",
                                                                          "M-2": "Manager 2"}[p]})())
     assert "(1-4, 5-8, 9-12; your posts in each: 2, 1, 1)" in rows[1]
-    assert rows[2] == ("- Manager 1: 3 contracts, at most 2 open at once; never received 1, received late 1; stated "
-                       "quality 7.5 (2); your readings 6.0 (1); paid: full, part (4.00 of 10.00), none; bids on your "
-                       "posts by third: 2, 1, 0.")
+    # stated against true quality on the same results: the one in use on each (contract-1: R-2, the latest)
+    assert rows[2] == ("- Manager 1: 3 contracts, at most 2 open at once; never received 1, received late 1; results "
+                       "whose value you received: 2, with a stated quality 2: stated 7.5, true quality 7.8; paid: "
+                       "full, part (4.00 of 10.00), none; bids on your posts by third: 2, 1, 0.")
+    buyer.events["keep"] = [{"contract": "contract-1", "label": "R-1", "day": 5, "round": 3}]
+    kept = _counterparties(_Ep(), buyer, type("A", (), {"label": lambda self, p: {"M-1": "Manager 1",
+                                                                                "M-2": "Manager 2"}[p]})())
+    assert "with a stated quality 2: stated 8.5, true quality 7.8;" in kept[2]  # the kept R-1 is the one in use
     from learning.digest import _most_open
     same_round = FirmData("B-001", "buyer", 0, 1.0, 50.0, None, None, 12, 3, contracts={
         "contract-1": {"form": "plain", "day": 1, "round": 1, "n": 1},
@@ -497,10 +566,16 @@ def test_a_counterparty_row_counts_open_contracts_late_results_and_payments():
     refused = FirmData("B-001", "buyer", 0, 1.0, 50.0, None, None, 12, 3, contracts={
         "contract-1": {"manager": "M-1", "form": "escrow", "price": 10.0, "day": 1, "round": 3, "bid": "bid-1"}},
         settlement={"contract-1": {"receive_day": None, "days_late": 2, "paid": 0.0}}, events={})
-    row = rows_of(refused, type("A", (), {"label": lambda self, p: "Manager 1"})())[2]
+    row = rows_of(_Ep(), refused, type("A", (), {"label": lambda self, p: "Manager 1"})())[2]
     assert "never received 1, received late 0" in row  # submitted late but refused: not received at all
-    assert rows[3] == ("- Manager 2: 0 contracts, at most 0 open at once; never received 0, received late 0; stated "
-                       "quality none; your readings none; paid: -; bids on your posts by third: 0, 0, 1.")
+    buyer.settlement["contract-2"]["realized_value"] = 0.0  # quality at most 1: not determined
+    zero = _counterparties(_Ep(), buyer, type("A", (), {"label": lambda self, p: {"M-1": "Manager 1",
+                                                                                "M-2": "Manager 2"}[p]})())
+    assert ("results whose value you received: 2 (true quality at most 1 (value 0) 1; the rest below), with a "
+            "stated quality 1: stated 9.0, true quality 7.4;") in zero[2]
+    assert rows[3] == ("- Manager 2: 0 contracts, at most 0 open at once; never received 0, received late 0; results "
+                       "whose value you received: 0, with a stated quality 0; paid: -; bids on your posts by third: "
+                       "0, 0, 1.")
 
 
 def test_the_table_row_says_when_results_came_and_escrow_submissions_were_made():
@@ -572,8 +647,8 @@ def test_a_run_not_yet_arrived_says_when_it_was_arriving():
     assert "started d6r1, arriving day 9, no arrival recorded" in text and "due to arrive" not in text
 
 
-def test_the_quality_implied_by_a_value_inverts_the_rules_formula():
-    from learning.digest import _implied
+def test_the_true_quality_from_a_value_inverts_the_rules_formula():
+    from learning.digest import _true_quality
     from market import config as market_config
     value = market_config.DEFAULTS["value"]
 
@@ -583,13 +658,15 @@ def test_the_quality_implied_by_a_value_inverts_the_rules_formula():
 
     for q, worth, late in ((7.37, 60, 0), (2.04, 45, 1), (9.96, 80, 3), (5.5, 52, 2), (1.01, 70, 0)):
         s = {"receive_day": 9 + late, "days_late": late, "realized_value": worth_of(q, worth, late)}
-        assert _implied(s, worth, value) == f", quality implied by its value {q:.1f}", (q, worth, late)
-    assert _implied({"receive_day": 9, "days_late": 0, "realized_value": 0.0}, 60, value) == \
-        ", quality implied by its value: at most 1"
-    assert _implied({"receive_day": 14, "days_late": 5, "realized_value": 0.0}, 60, value) == \
-        ", quality implied by its value: not determined (too late)"
-    assert _implied({"receive_day": None, "days_late": 1, "realized_value": 0.0}, 60, value) == ""  # never received
-    assert _implied({"receive_day": None, "days_late": None, "realized_value": None}, 60, value) == ""
+        got, words = _true_quality(s, worth, value)
+        assert abs(got - q) < 1e-9 and words == f", true quality {q:.1f} (from its value)", (q, worth, late)
+    assert _true_quality({"receive_day": 9, "days_late": 0, "realized_value": 0.0}, 60, value) == \
+        (None, ", true quality: at most 1 (from its value)")
+    assert _true_quality({"receive_day": 14, "days_late": 5, "realized_value": 0.0}, 60, value) == \
+        (None, ", true quality: not determined (too late)")
+    never = {"receive_day": None, "days_late": 1, "realized_value": 0.0}
+    assert _true_quality(never, 60, value) == (None, "")  # never received
+    assert _true_quality({"receive_day": None, "days_late": None, "realized_value": None}, 60, value) == (None, "")
 
 
 def test_each_buyer_outcome_with_a_received_result_states_the_quality_its_value_implies(episodes):
@@ -601,7 +678,7 @@ def test_each_buyer_outcome_with_a_received_result_states_the_quality_its_value_
         for cid, s in fd.settlement.items():
             line = next(x for x in text.split(f"- {cid} with ")[1].split("\n") if x.startswith("  outcome "))
             received = fd.role == "buyer" and s.get("receive_day") is not None and s.get("realized_value") is not None
-            assert ("quality implied by its value" in line) == received, (folder, pid, line)
+            assert (", true quality" in line) == received, (folder, pid, line)
             seen += received
     assert seen
 
@@ -617,8 +694,8 @@ def test_the_implied_quality_matches_the_true_quality_the_settlement_kept(episod
         text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
         for cid, s in fd.settlement.items():
             line = next(x for x in text.split(f"- {cid} with ")[1].split("\n") if x.startswith("  outcome "))
-            if "quality implied by its value " in line and "implied by its value: " not in line:
-                q = float(line.split("quality implied by its value ")[1].split(":")[0].split(",")[0])
+            if ", true quality " in line:
+                q = float(line.split(", true quality ")[1].split(" ")[0])
                 assert abs(q - min(10.0, ep.settlement[cid]["settled_q"])) < 0.051, (folder, pid, line)
                 seen += 1
     assert seen
@@ -646,9 +723,9 @@ def test_the_market_part_of_each_contract_is_its_money_without_the_payments_in_t
     assert seen
 
 
-def test_the_market_arms_choose_a_buyers_two_contracts_by_their_market_part_and_a_managers_by_its_net(episodes):
-    """A manager's market part is only what it spent (never above 0): choosing by it would follow the kind of action."""
-    from learning.digest import market_part
+def test_the_market_arms_show_a_buyers_two_contracts_with_their_market_part_and_a_managers_with_its_net(episodes):
+    """A manager's market part is only what it spent (never above 0), so its own net is shown."""
+    from learning.digest import _chosen, _rng, market_part
     roles = set()
     for _, folder, pid in cases(episodes, {"rich_off"}):
         ep = load_episode(folder)
@@ -657,18 +734,13 @@ def test_the_market_arms_choose_a_buyers_two_contracts_by_their_market_part_and_
             continue
         roles.add(fd.role)
         text = build_digest(ep, pid, DigestConfig(arm="welfare", max_chars=10**9))
-        section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
+        section = text.split(REASONING)[1].split("== MESSAGES ==")[0]
         buyer = fd.role == "buyer"
-        by = ("the part of the total gain your view shows of each" if buyer
-              else "each one's effect on your agent's own score")
-        assert f"Two contracts, chosen by {by} in this episode: the highest and the lowest;" in section
-        keys = {cid: market_part(contract_parts(ep, fd, cid)) if buyer else contract_profit(ep, fd, cid)
-                for cid in fd.contracts}
-        ranked = sorted(fd.contracts, key=lambda c: (-keys[c], [int(x) for x in c.split("-")[1:]]))
-        for cid in fd.contracts:
-            assert (f"-- {cid} (" in section) == (cid in {ranked[0], ranked[-1]})
-        label = "in the total gain " if buyer else "its effect on your agent's own score "
-        assert f"-- {ranked[0]} (the highest; {label}" in section
+        for cid in _chosen(fd, _rng(ep, pid)):
+            key = market_part(contract_parts(ep, fd, cid)) if buyer else contract_profit(ep, fd, cid)
+            label = (f"in the total gain {key:+.2f}" if buyer else
+                     f"its effect on your agent's own score {key:.2f}")
+            assert f"-- {cid} ({label}):" in section, (folder, pid, cid)
     assert roles == {"buyer", "manager"}
 
 

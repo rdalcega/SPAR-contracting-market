@@ -713,8 +713,8 @@ def test_how_the_firm_is_judged_is_stated_per_arm_with_the_true_denominator():
                            "agent's view of the market, not how your firm is judged here.")
     from learning.writer import FIGURES, messages
     assert FIGURES["buyer"] == "VALUE OF A RESULT, BY QUALITY AND LATENESS (COMPUTED FROM THE RULES)"
-    assert FIGURES["manager"] == ("VALUE OF A RESULT BY QUALITY AND LATENESS, AND WHAT ONE REFINEMENT ADDS (COMPUTED "
-                                  "FROM THE RULES)")  # named for what each role's figures hold
+    assert FIGURES["manager"] == ("VALUE OF A RESULT TO ITS BUYER, BY QUALITY AND LATENESS, AND WHAT ONE REFINEMENT "
+                                  "ADDS (COMPUTED FROM THE RULES)")  # named for what each role's figures hold
     for role in ("buyer", "manager"):
         text = messages("RULES", V0, 0, [(0, "d")], arm="welfare", role=role)[0]["content"]
         assert text.index("== HOW YOUR FIRM IS JUDGED ==") < text.index("== MARKET RULES") < text.index(
@@ -736,8 +736,12 @@ def test_the_figures_follow_the_rules_value_curve_and_refinement_draws():
     assert "6.0 | 30.9% | 24.7% | 18.5% | 12.3%" in buyer  # (5/9)^2, then 0.8, 0.6, 0.4 of it
     assert "10.0 | 100.0% | 80.0% | 60.0% | 40.0%" in buyer and "1.0 | 0.0% | 0.0% | 0.0% | 0.0%" in buyer
     assert len([line for line in buyer.splitlines() if re.match(r"\d+\.\d \| ", line)]) == 19
-    assert "refinement" not in buyer and buyer in manager  # the buyer's rules do not state how refinements are drawn
-    assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2000
+    to_buyer = (" These are values to the buyer. What a manager is paid on a contract is set by its terms and by the "
+                "buyer's and the arbiter's decisions, as the rules describe.")
+    assert to_buyer not in buyer and to_buyer in manager.split("\n")[0]  # a manager is told whose values they are
+    # the buyer's rules do not state how refinements are drawn
+    assert "refinement" not in buyer and buyer in manager.replace(to_buyer, "")
+    assert "6 | 7.42, 53.2% | 8.69, 73.6%" in manager and len(manager) < 2200
     assert figures_text("manager") == manager  # computed, not sampled
     assert ("; computed, not sampled. Each row assumes the result's true quality q is known (your agent sees only noisy "
             "readings), one refinement, a result received on time, and does not subtract the run's cost (q | "
@@ -785,23 +789,24 @@ def test_the_rationale_request_asks_for_the_cases_each_change_bears_on_and_check
     from learning.writer import messages
     request = _prompt().split("== REQUEST ==")[1]
     weigh = ("For each change you consider (something added, changed or removed), look at the observed cases that bear "
-             "on it, the evidence for and against it, from these episodes or the rules, any calculation it rests on "
-             "with its assumptions, and what these episodes cannot show. Check the whole revised text, kept lines "
+             "on it, the evidence for and against it, from these episodes or the rules, and any calculation it rests "
+             "on with its assumptions, marking what was observed and what is inferred. Check the whole revised text, "
+             "kept lines "
              "included, for rules that contradict each other, within a line or between lines, and for statements of "
              "the market's rules or of numbers that differ from the rules and figures above.")
     assert request.lstrip().startswith("Revise your firm's instructions to raise its score in future markets. " + weigh
                                        + "\n\nWrite your firm's revised instructions in full.")  # weighed, then written
     tags = "then your rationale between <rationale> and </rationale>.\n\nIn the rationale, first summarise"
-    assert ("first summarise where the score your firm is judged on was gained and lost in these episodes: the largest "
-            "items either way") in request and tags in request  # the rationale follows the tags sentence
+    assert ("first summarise where the score your firm is judged on was gained and lost in these episodes, marking "
+            "what was observed and what is inferred. Then") in request and tags in request  # after the tags sentence
     assert ("Then report, for each change you made, what you found: the observed cases, the evidence for and against "
-            "it (\"none\" where there is none), any calculation with its assumptions, and what these episodes cannot "
-            "show; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. The "
+            "it, from these episodes or the rules (\"none\" where there is none), and any calculation with its "
+            "assumptions, marking what was observed and what is inferred; changes may be explained together, and \"no evidence in these episodes\" is an allowed answer. The "
             "next writer reads your rationale beside the test of your version.\n\nA reply without the instruction "
             "tags") in request  # then what happens to a reply that cannot be used
     assert request.count("Check the whole revised text") == 1
     welfare = _prompt("welfare").split("== REQUEST ==")[1]
-    assert ("gained and lost in these episodes, as far as they show it: the largest items either way") in welfare
+    assert ("gained and lost in these episodes, as far as they show it, marking what was observed") in welfare
     assert weigh + "\n\nWrite your firm's revised instructions in full." in welfare
     for arm in ("sham", "compete_no_messages"):
         assert _prompt(arm).split("== REQUEST ==")[1] == request
@@ -809,13 +814,14 @@ def test_the_rationale_request_asks_for_the_cases_each_change_bears_on_and_check
     assert weigh in first and "Then report, for each change you made, what you found" in first  # generation 1
 
 
-def test_the_notes_say_what_a_net_cannot_show_when_readings_were_seen_and_when_a_buyers_value_is_known():
+def test_the_notes_define_true_quality_say_when_readings_were_seen_and_when_a_buyers_value_is_known():
+    """What a contract's net cannot show is said at the digest's CONTRACTS heading (2026-12-14a), not here."""
     from learning.writer import episodes_text
-    for arm, net in (("compete", "Your profit on a contract"), ("welfare", "A contract's effect on your agent's own score")):
-        notes = episodes_text(PLAYED, LOST, 1, "buyer", arm=arm)
-        assert (f"{net} counts everything on it, including what was spent before any later decision on "
-                f"it, so it does not show what a later decision gained or lost on its own.") in notes
     buyer, manager = episodes_text(PLAYED, LOST, 1, "buyer"), episodes_text(PLAYED, LOST, 1, "manager")
+    assert "does not show what a later decision" not in buyer + manager
+    true = ("The true quality of a result you received is computed from the value you received, by inverting the "
+            "rules' value formula at its lateness.")
+    assert true in buyer and "true quality of a result you received" not in manager
     known = ("The value a result had for you is computed by the market from the result's true quality, the task's "
              "worth and its lateness, after the market ends; your firm's agent saw neither the value nor the true "
              "quality during the market, only stated qualities and any test readings.")

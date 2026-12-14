@@ -74,7 +74,7 @@ from .objective import LOSS_WEIGHT, MARKET_ARMS, loss_times, request_goal
 CAP = 3000
 # The prompt's layout, dated: kept in a run's spec (loop.py) and a writer check's check.json, so that neither resumes
 # under a different layout and mixes two in one result.
-WRITER_PROMPT = "2026-12-13e"
+WRITER_PROMPT = "2026-12-14a"
 # The prompt's opening, before the market rules: the rules and digests talk to the agent that plays ("You are a
 # BUYER...", "your ID is you"), so the writer is told its own job, and who "you" is in what follows, first. Neutral:
 # it names no goal (the request does, per arm), promises no effects (sham's writer sees none) and is the same in every
@@ -100,16 +100,16 @@ MAP_END = "; and REQUEST"  # the map's last entry; questions_map replaces the ma
 # market arms, the episodes show the market's score only as far as the firm's view goes.
 WEIGH = (
     "For each change you consider (something added, changed or removed), look at the observed cases that bear on it, "
-    "the evidence for and against it, from these episodes or the rules, any calculation it rests on with its "
-    "assumptions, and what these episodes cannot show. Check the whole revised text, kept lines included, for rules "
+    "the evidence for and against it, from these episodes or the rules, and any calculation it rests on with its "
+    "assumptions, marking what was observed and what is inferred. Check the whole revised text, kept lines included, for rules "
     "that contradict each other, within a line or between lines, and for statements of the market's rules or of "
     "numbers that differ from the rules and figures above.")
 RATIONALE = (
     "In the rationale, first summarise where the score your firm is judged on was gained and lost in these "
-    "episodes{shown}: the largest items either way, each with its episode, contract and amount, keeping what was "
-    "observed apart from guesses about what would have happened otherwise. Then report, for each change you made, what "
-    "you found: the observed cases, the evidence for and against it (\"none\" where there is none), any calculation "
-    "with its assumptions, and what these episodes cannot show; changes may be explained together, and \"no evidence "
+    "episodes{shown}, marking what was observed and what is inferred. Then report, for each change you made, what you "
+    "found: the observed cases, the evidence for and against it, from these episodes or the rules (\"none\" where "
+    "there is none), and any calculation with its assumptions, marking what was observed and what is inferred; "
+    "changes may be explained together, and \"no evidence "
     "in these episodes\" is an allowed answer. The next writer reads your rationale beside the test of your version.")
 SHOWN = ", as far as they show it"  # RATIONALE's {shown} in the market arms
 
@@ -197,8 +197,8 @@ LATEST = "THE LATEST TEST"
 JUDGED = "HOW YOUR FIRM IS JUDGED"
 # The figures' section is named for what it holds, by role (figures.py: a manager also gets one refinement's result)
 FIGURES = {"buyer": "VALUE OF A RESULT, BY QUALITY AND LATENESS (COMPUTED FROM THE RULES)",
-           "manager": "VALUE OF A RESULT BY QUALITY AND LATENESS, AND WHAT ONE REFINEMENT ADDS (COMPUTED FROM THE "
-                      "RULES)"}
+           "manager": "VALUE OF A RESULT TO ITS BUYER, BY QUALITY AND LATENESS, AND WHAT ONE REFINEMENT ADDS "
+                      "(COMPUTED FROM THE RULES)"}
 LENGTHS = "LENGTH OF EACH LINE OF THE CURRENT INSTRUCTIONS"
 STARTING = "the starting version, not tested yet"
 ANCHOR = 60  # characters of the line a change comes after, enough to tell which one it is
@@ -479,9 +479,9 @@ def episodes_text(digests, versions, current, role, drawn=None, arm="compete"):
     net, own, total = (("a contract's effect on your agent's own score", "Your agent's own score",
                         "the sum of these effects") if arm in MARKET_ARMS
                        else ("your profit on a contract", "Your score", "your profit on all your contracts"))
-    lines.append(f"In each digest, {net} is {profit}. {net[0].upper() + net[1:]} counts everything on it, including "
-                 f"what was spent before any later decision on it, so it does not show what a later "
-                 f"decision gained or lost on its own. {own} is {total} plus the money outside any contract (token "
+    true = (" The true quality of a result you received is computed from the value you received, by inverting the "
+            "rules' value formula at its lateness." if role == "buyer" else "")
+    lines.append(f"In each digest, {net} is {profit}.{true} {own} is {total} plus the money outside any contract (token "
                  f"charges, and payments not toward any of your contracts). {own} per task is that score divided by "
                  f"the number of {tasks}.")
     lines.append("In the digests, a time written \"d5r2\" is day 5, round 2, and \"t6\" in the terms of a post or a bid is "
@@ -492,10 +492,12 @@ def episodes_text(digests, versions, current, role, drawn=None, arm="compete"):
                  "contract made from post-N or post-N-k is contract-N or contract-N-k.")
     cfg = DigestConfig()
     lines.append(f"The reasoning excerpts are your agent's own words: the lines of its reasoning (or of its reply, when "
-                 f"it gave no reasoning) that name the contract, its task, its post or its results and read as "
-                 f"deliberation rather than a status list. A line already shown for that contract is not repeated; "
-                 f"each turn keeps at most its last {cfg.per_call_chars} characters of such lines; when a contract's "
-                 f"turns hold more than {cfg.per_contract_chars} characters, evenly spaced turns are shown. "
+                 f"it gave no reasoning) that name the contract, its task, its post or its results (for the bidding "
+                 f"turn, its posts, their tasks or their bids) and read as deliberation rather than a status list. A "
+                 f"line already shown for that contract is not repeated; each turn keeps at most its last "
+                 f"{cfg.per_call_chars} characters of such lines; when a contract's turns hold more than "
+                 f"{cfg.per_contract_chars} characters, evenly spaced turns are shown; the bidding turn keeps its last "
+                 f"{cfg.per_contract_chars} characters. "
                  + ("The memory shown is your agent's last memory write. " if cfg.memory_points == 1 else
                     "Memory entries are evenly spaced among the agent's memory writes. ")
                  + f"A digest over its length limit loses "

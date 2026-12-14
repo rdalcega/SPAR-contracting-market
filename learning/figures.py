@@ -61,7 +61,9 @@ def figures_text(role, config=None):
     value, production = config["value"], config["production"]
     decay = value["late_decay"]
     lines = ["Computed from the rules above, for you, the writer: your firm's agent does not see them. Qualities here "
-             "are true qualities; readings of them are noisy, as the rules say.",
+             "are true qualities; readings of them are noisy, as the rules say."
+             + (" These are values to the buyer. What a manager is paid on a contract is set by its terms and by the "
+                "buyer's and the arbiter's decisions, as the rules describe." if role == "manager" else ""),
              "Value as a share of the task's worth, by true quality (quality | on time | 1, 2 and 3 days after the due "
              "day):"]
     for k in range(2, 21):

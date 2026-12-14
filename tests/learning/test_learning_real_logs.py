@@ -54,12 +54,20 @@ def test_real_digests_fit_hold_no_ids_and_list_contracts_in_the_order_made(eps):
             assert listed == made, (ep.folder, pid)
 
 
+def test_real_logs_have_a_bidding_turn_for_both_roles(eps):
+    from learning.digest import _bid_turn, _rng
+    roles = {firm_data(ep, pid).role for ep in eps[:8] for pid in ep.participants
+             if _bid_turn(firm_data(ep, pid), _rng(ep, pid)) is not None}
+    assert roles == {"buyer", "manager"}
+
+
 def test_real_excerpts_are_deliberation_about_their_contract_and_never_repeat(eps):
     for ep in eps[:8]:
         for pid in ep.participants:
             fd = firm_data(ep, pid)
             text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
-            section = text.split("== REASONING ABOUT TWO OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
+            section = text.split("== REASONING ABOUT TWO CONTRACTS AND ONE BIDDING TURN ==")[1].split("== MESSAGES ==")[0]
+            section = section.split("-- the bidding turn")[0]  # the contracts' excerpts
             current, seen = None, set()
             for line in section.split("\n"):
                 if line.startswith("-- contract-"):
