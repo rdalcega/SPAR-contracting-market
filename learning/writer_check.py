@@ -31,13 +31,13 @@ import sys
 import yaml
 
 from . import design
-from .digest import DigestConfig, build_digest
+from .digest import DigestConfig, digest_and_row
 from .episodes import RunTracker, episode_folder, only_one
 from .firm import contract_profit, firm_data
 from .lineage import change
 from .logs import load_episode
 from .objective import LOSS_WEIGHT, MARKET_ARMS, market_score
-from .writer import messages, model_writer, resolve_writer, revise, rules_text
+from .writer import AGAIN, CAP, DELIVERABLE, WRITER_PROMPT, questions_map, messages, model_writer, resolve_writer, revise, rules_text
 
 
 PROMPTS_PER_FIRM = 2
@@ -51,17 +51,24 @@ START = {
                "Use your own runs when employees are busy.\nKeep your memory notes short and up to date.",
 }
 
+# Each answered by the digests alone (since layout 2026-12-13a the score and the market's days are only in the table)
 QUESTIONS = [
     ("contracts", "How many contracts did your firm make in episode {k}?"),
-    ("score", "What was your firm's score in episode {k}?"),
+    ("best", "What was your firm's profit on its most profitable contract in episode {k}?"),
     ("worst", "What was your firm's profit on its least profitable contract in episode {k}?"),
-    ("days", "For how many days did the market run in episode {k}?"),
+    ("late", "How many of your firm's contracts had their result received after the due day in episode {k}?"),
 ]
-MARKET_QUESTION = ("market", "What was the market's score in episode {k}?")  # replaces "days" in the welfare arm
+MARKET_QUESTION = ("market", "What was the market's score in episode {k}?")  # replaces "late" in the welfare arm
+MARKET_WORDING = {  # the market arms' digests name a contract's net as its effect on the agent's own score
+    "best": "What was the largest effect of one of your firm's contracts on your agent's own score in episode {k}?",
+    "worst": "What was the lowest effect of one of your firm's contracts on your agent's own score in episode {k}?",
+}
 
 
 def questions(arm):
-    return [MARKET_QUESTION if kind == "days" and arm in MARKET_ARMS else (kind, q) for kind, q in QUESTIONS]
+    if arm not in MARKET_ARMS:
+        return list(QUESTIONS)
+    return [MARKET_QUESTION if kind == "late" else (kind, MARKET_WORDING.get(kind, q)) for kind, q in QUESTIONS]
 
 
 def plan():
@@ -84,24 +91,24 @@ def truth(ep, pid, kind):
     fd = firm_data(ep, pid)
     if kind == "contracts":
         return float(len(fd.contracts))
-    if kind == "score":
-        return fd.score
-    if kind == "worst":
+    if kind in ("best", "worst"):
         profits = [contract_profit(ep, fd, cid) for cid in fd.contracts]
-        return min(profits) if profits else None
+        return (max if kind == "best" else min)(profits) if profits else None
     if kind == "market":
         return market_score(ep, LOSS_WEIGHT)["score"]
-    return float(fd.days)
+    return float(sum(1 for s in fd.settlement.values() if s.get("receive_day") is not None and s.get("days_late")))
 
 
 def question_messages(base, asked):
     """The writer's prompt with the request replaced by numbered questions (the opening's pointer to the request
     names the questions instead)."""
-    head = base[0]["content"].split("== REQUEST ==")[0]
+    head = base[0]["content"].split(f"== {AGAIN} ==")[0]  # the questions follow the digests, not the current instructions again
     pointer = 'Your specific task is at the end, under "REQUEST".'
     if head.count(pointer) != 1:
         raise ValueError("the writer's opening no longer points to the request: update question_messages")
+    head = head.replace(DELIVERABLE.format(cap=CAP), "")  # it is asked questions, not for instructions
     head = head.replace(pointer, 'Your specific task is at the end, under "QUESTIONS".')
+    head = questions_map(head)
     lines = ["== QUESTIONS ==", "Answer from the episodes above. Give each answer as a number only, between "
              "<answerN> and </answerN> tags (for example <answer1>3</answer1>)."]
     lines += [f"{n}. {q}" for n, q in enumerate(asked, 1)]
@@ -143,10 +150,11 @@ def run(baseline_dir, writer_spec, out, cost_cap, context_tokens=None, llm=None,
 
 
 def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
-    llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5, "network_patience_s": 900,
+    llm = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 3600, "max_retries": 5, "network_patience_s": 900,
            **(llm or {})}
     _same_check(out, json.loads(json.dumps({"arm": arm, "writer": writer_spec, "llm": llm, "digests": DIGESTS,
-                                            "baseline": os.path.abspath(baseline_dir)})))
+                                            "baseline": os.path.abspath(baseline_dir),
+                                            "writer_prompt": WRITER_PROMPT})))
     tracker = RunTracker(cost_cap, os.path.join(out, "spend.json"))
     if tracker.reached():
         raise RuntimeError(f"cost cap ${cost_cap} already reached (spent ${tracker.total:.2f})")
@@ -159,12 +167,15 @@ def _run(baseline_dir, writer_spec, out, cost_cap, context_tokens, llm, arm):
             continue
         eps = [load_episode(episode_folder(baseline_dir, s, 0)) for s in seeds]
         pids = [ep.id_of(*firm) for ep in eps]
-        digests = [(0, build_digest(ep, pid, DigestConfig(arm=arm))) for ep, pid in zip(eps, pids)]
+        # no rows, so no table of all the episodes: it would answer the reading questions in one place, and the check
+        # is whether the writer reads each digest where it stands
+        digests = [(0, digest_and_row(ep, pid, DigestConfig(arm=arm))[0], ep.seed) for ep, pid in zip(eps, pids)]
         rules = rules_text(eps[0], pids[0])
         current, versions = START[firm[0]], start(firm[0])
+        drawn = "Each episode was drawn from a batch of markets played with your firm's starting instructions."
         result = revise(complete, rules, versions, 0, digests, context_tokens=context_tokens,
-                        reply_tokens=reply_tokens, arm=arm, role=firm[0])
-        prompt = messages(rules, versions, 0, digests, arm=arm, role=firm[0])
+                        reply_tokens=reply_tokens, arm=arm, role=firm[0], drawn=drawn)
+        prompt = messages(rules, versions, 0, digests, arm=arm, role=firm[0], drawn=drawn)
         asking = questions(arm)
         kinds = [asking[(i + m) % len(asking)] for m in range(DIGESTS)]  # every kind at every position
         asked = [q.format(k=m + 1) for m, (_, q) in enumerate(kinds)]

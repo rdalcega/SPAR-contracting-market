@@ -33,6 +33,7 @@ class Version:
     diffs: list = field(default_factory=list)
     kept: bool | None = None
     reason: str = ""
+    levels: list = field(default_factory=list)  # per seed of its test: [seed, its score, the incumbent's score]
 
 
 @dataclass
@@ -43,17 +44,30 @@ class FirmState:
     candidate: int | None = None  # the version under test this generation
     rival: int | None = None  # after a test: the version of it that is not current now (None: no test last time)
     rival_pool: list = field(default_factory=list)  # the episode folders played with `rival` in that test
+    skipped: list = field(default_factory=list)  # [generation, why]: a generation it had no challenger in, and why
+    # (the writer's reply could not be used: why it could not; it was the same as the current instructions: None)
 
     def version(self, vid):
         return next(v for v in self.versions if v.id == vid)
 
-    def history(self):
+    def history(self, seeds_of=None):
         """Every version, oldest first, for the writer: its text and rationale in full and, for a challenger that
         was tested, the incumbent it was tested against (`parent`), whether it was kept, and the test's mean, standard
-        error and number of seeds."""
-        return [{"id": v.id, "generation": v.generation, "text": v.text, "rationale": v.rationale,
+        error and number of seeds. With seeds_of(generation) -> that generation's seeds, in order, a tested version
+        also gets `per_seed`: [(seed, its difference)], when there is one difference per seed (decide compares the
+        seeds in order and leaves out none unless a score is missing). A tested version also gets `levels`: [(seed,
+        its score per task, the incumbent's)], or None for a state saved before they were kept."""
+        out = []
+        for v in self.versions:
+            h = {"id": v.id, "generation": v.generation, "text": v.text, "rationale": v.rationale,
                  "parent": v.parent, "kept": v.kept, "mean": v.mean, "se": v.se, "seeds": len(v.diffs)}
-                for v in self.versions]
+            if seeds_of is not None and v.kept is not None:
+                seeds = sorted(seeds_of(v.generation))
+                h["per_seed"] = list(zip(seeds, v.diffs)) if len(seeds) == len(v.diffs) else None
+            if v.kept is not None:
+                h["levels"] = [tuple(x) for x in v.levels] or None
+            out.append(h)
+        return out
 
 
 def change(old, new, shown=2, chars=100):
@@ -87,7 +101,7 @@ class RunState:
 def _firm(d):
     return FirmState(current=d["current"], versions=[Version(**v) for v in d["versions"]], pool=d["pool"],
                      candidate=d.get("candidate"), rival=d.get("rival"),  # absent from states saved before
-                     rival_pool=d.get("rival_pool", []))
+                     rival_pool=d.get("rival_pool", []), skipped=d.get("skipped", []))
 
 
 def save(state, path):

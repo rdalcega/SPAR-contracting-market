@@ -1,0 +1,78 @@
+{
+ "buyer_0_g12_0": {
+  "better": "B",
+  "reason": "B preserves a value-based arbiter-fee decision, whereas A would forfeit useful results solely because noisy buyer readings were below 6. In episode 7, the disputed result delivered 21.55 of value for a 7.50 arbiter fee, so A's ban would worsen the loss."
+ },
+ "buyer_0_g12_1": {
+  "better": "A",
+  "reason": "A reinforces the rejection cutoff implicated in the lost dispute without changing purchasing behavior. B's absolute price cap would exclude numerous profitable contracts above 25% of worth, including current-version contracts earning 35.42 and 26.70."
+ },
+ "buyer_0_g18_0": {
+  "better": "B",
+  "reason": "B retains the current preference for managers with tested means of at least 7 and restores a modest test-spending safeguard. A removes that preference and substantially repeats version 16's rejection wording, whose bundled changes tested negative."
+ },
+ "buyer_0_g18_1": {
+  "better": "A",
+  "reason": "Both reinforce the rejection cutoff after the costly rejection at mean 4.42, but A preserves the current manager-selection rule. B unnecessarily removes the tested-mean-7 preference introduced by the retained version 17."
+ },
+ "buyer_1_g11_0": {
+  "better": "A",
+  "reason": "A addresses repeated test costs and value lost while submissions wait for automatic release, while retaining an evidence-based rejection option. B leaves that delay in place and trusts stated quality to skip testing despite documented mismatches between claims and readings."
+ },
+ "buyer_1_g11_1": {
+  "better": "B",
+  "reason": "Both clarify the cutoff implicated in the lost dispute at mean 4.5. B preserves the threshold-relative rule, whereas A unnecessarily imposes a universal cutoff of 3 even though the digests also contain threshold-6 contracts."
+ },
+ "buyer_1_g21_0": {
+  "better": "B",
+  "reason": "B puts the numeric rejection cutoff and evidence from lost disputes directly in the action rule, targeting repeated rejections above the permitted mean. A mostly adds a lesson elsewhere and introduces an episode-end posting condition even though the end date is unknown."
+ },
+ "buyer_1_g21_1": {
+  "better": "B",
+  "reason": "B improves decisions after lost disputes by using the arbiter's more precise reading to assess whether buying access is worthwhile. This addresses zero-value outcomes such as the worth-75 result with an arbiter reading of 5.4, whereas A retains valuation from misleading buyer readings."
+ },
+ "manager_0_g09_0": {
+  "better": "B",
+  "reason": "B adds a concrete deadline formula and low-quality refinement guard while preserving the bidding instructions that produced two profitable contracts. A partly repeats the cap-following approach bundled into version 6's negative test and removes the reminder that escrow bids can win on plain-preference posts."
+ },
+ "manager_0_g09_1": {
+  "better": "B",
+  "reason": "The two paid contracts earned only about 7.5 each at price 20 after refinement and testing, while version 6's cap-following bundle tested worse without winning work in its shown episodes. B preserves those margins and explicit permission to bid escrow on plain-preference posts, whereas A cuts prices without demonstrated additional acceptances."
+ },
+ "manager_0_g16_1": {
+  "better": "B",
+  "reason": "B preserves the incumbent's two-day refinement allowance and explicit prohibition on additional fresh runs. A silently reverts the timing check to one day and raises the cap floor from 15 to 17 despite claiming to preserve current settings."
+ },
+ "manager_1_g10_0": {
+  "better": "B",
+  "reason": "B directly targets observed manager refinements costing 13.97 and 10.45 while preserving the profitable production policy. A adds a wider refinement band and tells the firm to let other contracts close whenever both slots are busy, potentially abandoning work that could finish after a slot frees."
+ },
+ "manager_1_g10_1": {
+  "better": "A",
+  "reason": "A closes the gap between the refinement ceiling and submission threshold, allowing near-qualifying results to be improved promptly instead of repeatedly tested or abandoned. The digests show profitable refinements around this quality range, while B lowers future prices even when a lost bid need not indicate a pricing problem."
+ },
+ "manager_1_g19_0": {
+  "better": "B",
+  "reason": "B directly addresses the documented decision to bend the 12-credit reserve and spend down to roughly 1 credit, and reinforces the refinement limit. A's blanket five-day-slack restriction after two failures would suppress bidding even when failures arose from poor quality rather than inadequate time."
+ },
+ "manager_1_g19_1": {
+  "better": "A",
+  "reason": "A strengthens the reserve rule implicated in near-bankruptcy while preserving the separate one-refine and one-extra-fresh-run limits. B replaces those limits with three total runs, which still permits the loss-making three-fresh-run pattern its rationale claims to prevent."
+ },
+ "manager_2_g08_0": {
+  "better": "A",
+  "reason": "A preserves broad bidding while imposing a price floor, addressing missed opportunities under the three-bid cap and thin or negative margins on cheap contracts. B allows arbitrarily low stated caps and adds another fixed bid limit, despite version 6's price-cut bundle testing -0.970 per task."
+ },
+ "manager_2_g08_1": {
+  "better": "A",
+  "reason": "A removes the three-open-bid bottleneck that visibly blocked fresh opportunities and instead monitors accepted work awaiting production. B retains that bottleneck from negatively tested version 7 and adds spending on dead-result replacements supported by only an isolated success."
+ },
+ "manager_2_g15_0": {
+  "better": "A",
+  "reason": "A makes escrow bidding explicit without further restricting the buyer pool. B's permanent ban after one overdue end blames buyers for the firm's dead results or late refinements and would exclude buyers who also paid profitable contracts."
+ },
+ "manager_2_g15_1": {
+  "better": "B",
+  "reason": "B addresses omitted-threshold bids and refinements arriving too late, using an arrival-based timing requirement with room for testing. A addresses only timing and ambiguously says a two-day refinement misses its own due-minus-two start rule."
+ }
+}

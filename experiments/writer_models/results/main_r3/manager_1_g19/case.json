@@ -1,0 +1,11 @@
+{
+ "firm": "manager_1",
+ "generation": 19,
+ "current": 16,
+ "other": 15,
+ "labels": {
+  "haiku": "X",
+  "sonnet": "Y",
+  "opus": "Z"
+ }
+}

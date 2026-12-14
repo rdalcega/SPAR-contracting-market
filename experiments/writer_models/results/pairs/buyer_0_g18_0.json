@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "a65201b6ef155eac18e55d72c543eee01c791c5f91569ee96b6d69f964960c6b",
+ "model": "claude-opus-5-5",
+ "pair": "buyer_0_g18_0.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\n**Revision A** makes two changes:\n- **Rule 4 reverted.** It changes the preference back to \"managers with good tested quality\". This undoes the one change that defines version 17, the current instructions. Version 17 was kept against version 13 at +0.327 per task.\n- **Rule 6 rejection prohibition.** It adds an explicit ban on rejecting a submission. This mirrors version 16, which was tested and not kept at -0.516.\n\nThe combined text is close to a variant that has already lost a test.\n\nThe rejection wording does respond to a real mistake. In episode 4 the agent rejected at a mean of 4.42 on five readings, against the current rule. The arbiter overturned it, which cost a 7.50 arbiter fee and gave no saving on the price. But this happened once in eight episodes, and the earlier test of nearly identical wording did not help.\n\n**Revision B** keeps version 17 intact. It adds \"Do not test further once two readings average 6 or more\", wording that appeared in the kept lineage (versions 11 and 13). Version 15 removed it and lost, at -0.37. The added line saves a few test credits and cannot change any approve or reject decision, because a mean of 6 or more already means approve. Dropping \"Test only decisions that matter\" is a minor loss, and the new stopping rule partly covers it.\n\nOverall, B preserves the tested winner and makes a low-risk tweak. A reverts the kept change and re-adds wording that already scored negatively.\n</comparison>\n<better>B</better>"
+}

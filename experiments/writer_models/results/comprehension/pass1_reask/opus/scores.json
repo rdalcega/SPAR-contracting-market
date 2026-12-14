@@ -1,0 +1,68 @@
+{
+ "all": "97/100",
+ "samples": {
+  "buyer_0_g18": 1,
+  "manager_1_g19": 1
+ },
+ "by_type": {
+  "complex": "43/46",
+  "factual": "54/54"
+ },
+ "by_section": {
+  "current": "4/4",
+  "episodes": "22/24",
+  "latest": "22/22",
+  "lengths": "11/12",
+  "notes": "4/4",
+  "opening": "2/2",
+  "other": "10/10",
+  "rules": "4/4",
+  "table": "14/14",
+  "tested": "4/4"
+ },
+ "by_prompt": {
+  "buyer_0_g18_0.json": "49/50",
+  "manager_1_g19_0.json": "48/50"
+ },
+ "misses": [
+  {
+   "file": "buyer_0_g18_0.json",
+   "firm": "buyer_0",
+   "generation": 18,
+   "sample": 0,
+   "id": "c12",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 2809,
+   "truth": 2771,
+   "q": "If line 10 of the text to edit were deleted, together with one line break, how many characters long would the text be?"
+  },
+  {
+   "file": "manager_1_g19_0.json",
+   "firm": "manager_1",
+   "generation": 19,
+   "sample": 0,
+   "id": "c21",
+   "type": "complex",
+   "section": "episodes",
+   "ok": false,
+   "given": 4,
+   "truth": 1,
+   "q": "In which episode did your firm make its largest profit on a single contract? Give the episode number."
+  },
+  {
+   "file": "manager_1_g19_0.json",
+   "firm": "manager_1",
+   "generation": 19,
+   "sample": 0,
+   "id": "c22",
+   "type": "complex",
+   "section": "episodes",
+   "ok": false,
+   "given": 30,
+   "truth": 2,
+   "q": "And which contract was it? Give its number (19 for contract-19)."
+  }
+ ]
+}

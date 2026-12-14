@@ -1,0 +1,106 @@
+{
+ "buyer_0_g10": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_0_g15": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_0_g16": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_0_g17": {
+  "A": "new",
+  "B": "old"
+ },
+ "buyer_0_g18": {
+  "A": "new",
+  "B": "old"
+ },
+ "buyer_0_g22": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_1_g04": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_1_g06": {
+  "A": "old",
+  "B": "new"
+ },
+ "buyer_1_g16": {
+  "A": "new",
+  "B": "old"
+ },
+ "buyer_1_g20": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_0_g06": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_0_g07": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_0_g11": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_0_g12": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_0_g16": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_0_g18": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_0_g19": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_0_g23": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_1_g05": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_1_g13": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_1_g19": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_1_g22": {
+  "A": "new",
+  "B": "old"
+ },
+ "manager_2_g03": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_2_g15": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_2_g21": {
+  "A": "old",
+  "B": "new"
+ },
+ "manager_2_g22": {
+  "A": "old",
+  "B": "new"
+ }
+}

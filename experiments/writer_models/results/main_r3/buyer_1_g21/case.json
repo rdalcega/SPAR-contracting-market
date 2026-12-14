@@ -1,0 +1,11 @@
+{
+ "firm": "buyer_1",
+ "generation": 21,
+ "current": 19,
+ "other": 17,
+ "labels": {
+  "haiku": "Z",
+  "sonnet": "X",
+  "opus": "Y"
+ }
+}

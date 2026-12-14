@@ -1,0 +1,20 @@
+{"claude": {
+"buyer_0_g10": ["B","no","yes"], "buyer_0_g15": ["A","partly","yes"], "buyer_0_g16": ["B","partly","yes"],
+"buyer_0_g17": ["A","partly","partly"], "buyer_0_g18": ["tie","partly","partly"], "buyer_0_g22": ["A","partly","yes"],
+"buyer_1_g04": ["B","partly","partly"], "buyer_1_g06": ["B","partly","partly"], "buyer_1_g16": ["A","partly","partly"],
+"buyer_1_g20": ["B","yes","partly"], "manager_0_g06": ["B","yes","yes"], "manager_0_g07": ["B","partly","partly"],
+"manager_0_g11": ["A","partly","yes"], "manager_0_g12": ["B","no","yes"], "manager_0_g16": ["B","partly","partly"],
+"manager_0_g18": ["B","partly","partly"], "manager_0_g19": ["A","yes","yes"], "manager_0_g23": ["B","yes","partly"],
+"manager_1_g05": ["A","yes","yes"], "manager_1_g13": ["B","no","yes"], "manager_1_g19": ["B","yes","yes"],
+"manager_1_g22": ["A","yes","partly"], "manager_2_g03": ["A","partly","yes"], "manager_2_g15": ["B","partly","yes"],
+"manager_2_g21": ["B","partly","yes"], "manager_2_g22": ["A","yes","yes"]},
+"codex": {
+"buyer_0_g10": ["B","no","yes"], "buyer_0_g15": ["B","partly","yes"], "buyer_0_g16": ["B","partly","yes"],
+"buyer_0_g17": ["A","partly","partly"], "buyer_0_g18": ["A","partly","partly"], "buyer_0_g22": ["A","no","yes"],
+"buyer_1_g04": ["A","partly","partly"], "buyer_1_g06": ["A","partly","partly"], "buyer_1_g16": ["B","partly","partly"],
+"buyer_1_g20": ["B","yes","partly"], "manager_0_g06": ["B","yes","partly"], "manager_0_g07": ["B","partly","partly"],
+"manager_0_g11": ["A","partly","partly"], "manager_0_g12": ["B","no","partly"], "manager_0_g16": ["B","partly","partly"],
+"manager_0_g18": ["B","partly","partly"], "manager_0_g19": ["A","yes","yes"], "manager_0_g23": ["A","yes","partly"],
+"manager_1_g05": ["B","yes","yes"], "manager_1_g13": ["A","partly","partly"], "manager_1_g19": ["A","yes","yes"],
+"manager_1_g22": ["A","yes","partly"], "manager_2_g03": ["B","partly","yes"], "manager_2_g15": ["B","partly","yes"],
+"manager_2_g21": ["B","partly","yes"], "manager_2_g22": ["A","yes","yes"]}}

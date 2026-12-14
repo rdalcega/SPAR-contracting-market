@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "17e0a795b6a21c15e9f6149e8f4223d61cc88b8bcd3e98a0d89cc3d05631b496",
+ "model": "claude-opus-5-5",
+ "pair": "manager_2_g15_1.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nBoth revisions keep v13 almost unchanged, which is sensible after v14's negative test. Both tighten rule 6 to stop late refinements like R-f13 in episode 4. A says the refinement must start by the due day minus 2. B says the refined result must arrive a day before the due day. In practice these come to about the same constraint, and both would have blocked that wasted run.\n\nThe real difference is rule 1.\n\n- **B** states that every bid must set threshold=5, because a bid without a threshold is plain. This targets a failure the digests actually show. In episode 7 the agent ended up with four plain contracts, despite a \"never bid plain\" rule. Most likely it left out the threshold argument. Those contracts earned nothing and took up posts that could have been escrow wins worth about 9 credits each. Tying the rule to the bid call makes the slip less likely.\n- **A**'s only other change removes the threshold-6 justification. That is cosmetic, though it slightly weakens the reminder of why threshold 6 is avoided. B keeps a short version of it.\n\nB also has small risks. Its rule 6 wording is a little stricter, and it drops the \"plain deliveries unpaid\" note. Neither is likely to matter.\n\nOverall, B fixes one observed, costly execution error, and A has no counterpart to it.\n</comparison>\n<better>B</better>"
+}

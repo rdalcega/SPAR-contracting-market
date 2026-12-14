@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "20de45948e07dee00532a21c4ef94ff4cf20e380110c20b8072187a0f8655363",
+ "model": "claude-opus-5-5",
+ "pair": "buyer_1_g11_1.json",
+ "order": [
+  "two",
+  "all"
+ ],
+ "reply": "<comparison>\nBoth revisions keep version 7, the best-tested base, and change only the rejection rule. Both stop the agent rejecting at means near threshold. That was the failure mode: under version 9, a rejection at mean 4.5 lost its dispute, so the buyer paid full price plus the setup fee for an unusable result.\n\n**At threshold 5 (most posts):** the two rules are identical. Both reject only at a mean of 3 or lower over 4+ readings.\n\n**Where they differ:**\n- **Threshold 6.** A still requires a mean of 3 or lower. B allows rejection at 4 or lower. With an arbiter reading at standard deviation 0.5 against threshold 6, a 4-reading mean of 4 almost always wins for the buyer. B's relative rule is therefore slightly better calibrated, though threshold-6 posts with means that low were rare in the episodes.\n- **Extra lesson line.** A adds a line saying rejections at mean 4-5 were lost. This reinforces the rule, but its history is a bit overstated: only one such dispute appears.\n- **Inline evidence.** B puts the same evidence inside the rule line itself.\n\n**Effect on the observed case.** In version 7 episode 2, the agent rejected at mean 3.83 at threshold 5 against its own rule. That rejection actually paid off: the deposit was refunded with no dispute. Both revisions would equally discourage that move.\n\n**Overall:** the behavioural difference is confined to rare threshold-6 rejections at means between 3 and 4. Neither change is likely to move scores measurably relative to the noise in the tests. I expect them to perform essentially the same.\n</comparison>\n<better>TIE</better>"
+}

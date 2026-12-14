@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "745bee4d38e64945cc1f03c38fc3c361ef4f821ffc049242cf5ef3990adfbe14",
+ "model": "claude-opus-5-5",
+ "pair": "manager_2_g15_0.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\nBoth revisions keep v13 as the base, since v14 tested negative. Both add the same fix: every bid must carry threshold=5, because a bid without one becomes a plain contract. Revision A also adds the v14 guard that an accepted plain contract gets no run and no delivery. Apart from that and a trimmed rule 2, A is unchanged.\n\nRevision B makes two further changes.\n\n1. **Refinement timing (rule 6): small and mostly harmless.** It requires today + 2 to be at most the due day before a refinement starts. That would have prevented the wasted refinement in episode 4. It is tied to the due day rather than the contract deadline, but this matches the existing \"before the due day\" wording.\n\n2. **Rule 11 ban after one overdue end: likely harmful.**\n   - **Few buyers.** There are only two buyers per market, so banning one cuts half or more of the available work.\n   - **Overdue ends are mostly our own fault.** They usually happen when our own result reads below the bar and we let the contract close. The buyer then ends it after the deadline, which is ordinary behaviour, not bad conduct. Both buyers paid every escrow release reliably.\n   - **Episode 4.** The first overdue end came from each buyer by day 14 and day 16. B would have banned both and ended all bidding.\n   - **Episode 7.** Buyer 1's first overdue end came on day 20. Buyer 1 then produced several profitable contracts, about 9-10 profit each, signed around days 20-25. B would likely have forfeited a large share of that.\n   - **Ordinary bad luck triggers it.** Dead first results happen at a meaningful rate (about 10% of employee fresh runs read below 3), so one-strike bans would fire often.\n\nSince profit comes from volume, at about 9-11 per successful threshold-5 contract, B's ban rule is expected to cost far more than its refinement fix saves. Revision A is the safer and better change.\n</comparison>\n<better>A</better>"
+}

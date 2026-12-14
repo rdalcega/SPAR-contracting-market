@@ -1,0 +1,112 @@
+PROMPT 417950 characters
+
+== L1 ==
+line | first words | length (+ its line break) | running total
+L1 | 'BUYER OPERATING RULES' | 21 + 1 | 22
+L2 | '1. Goal: maximize (value of...' | 233 + 1 | 256
+L3 | '2. Post each new task on the...' | 211 + 1 | 468
+L4 | '3. Accept a bid only if its...' | 590 + 1 | 1059
+L5 | '4. Prefer the cheapest...' | 289 + 1 | 1349
+L6 | '5. Plain deliveries: test 2...' | 339 + 1 | 1689
+L7 | '6. Escrow submissions: test 2...' | 293 + 1 | 1983
+L8 | '7. Use keep_delivery on the...' | 100 + 1 | 2084
+L9 | '8. Managers often overstate...' | 235 + 1 | 2320
+L10 | '9. Before any payment, check...' | 188 + 1 | 2509
+L11 | '10. If an escrow has expired...' | 150 + 1 | 2660
+L12 | '11. Keep a memory line per...' | 124 + 1 | 2785
+L13 | '12. When nothing is open,...' | 175 | 2960
+total 2960; limit 3000; 40 free
+
+== T1 (91 contracts) ==
+episode | version | contract | with | terms | signed day | due day | received day (days late) | outcome | paid (beyond the price) | value to you | your profit
+1 | 17 | contract-1 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 5 | 4 (0) | released | 15.00 | 30.20 | 11.70
+1 | 17 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 4 | 8 | 7 (0) | released | 15.00 | 11.92 | -6.58
+1 | 17 | contract-5 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 11 | 12 (1) | released | 15.00 | 15.02 | -7.48
+1 | 17 | contract-13 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 13 | 13 (0) | released | 15.00 | 37.76 | 19.26
+1 | 17 | contract-21 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 13 | 17 | 15 (0) | released | 15.00 | 17.48 | -4.02
+1 | 17 | contract-25 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 14 | 19 | 17 (0) | released | 15.00 | 47.79 | 29.29
+1 | 17 | contract-27 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 19 | 19 (0) | released | 15.00 | 14.24 | -3.26
+2 | 17 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 9 | 4 (0) | released | 15.00 | 49.84 | 31.34
+2 | 17 | contract-5 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 3 | 7 | 7 (0) | released | 18.00 | 52.45 | 30.65
+2 | 17 | contract-6 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 3 | 9 | 8 (0) | released | 20.00 | 42.65 | 18.65
+2 | 17 | contract-7 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 11 | 10 (0) | released | 15.00 | 31.34 | 12.84
+2 | 17 | contract-9 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 6 | 10 | 10 (0) | released | 15.00 | 23.69 | 7.19
+2 | 17 | contract-10 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 7 | 16 | 12 (0) | released | 15.00 | 47.81 | 29.31
+2 | 17 | contract-16 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 11 | 19 | 16 (0) | released | 15.00 | 28.16 | 9.66
+2 | 17 | contract-17 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 11 | 19 | - | ended | 0.00 | 0.00 | -1.70
+2 | 17 | contract-19 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 13 | 17 | 17 (0) | released | 16.00 | 34.57 | 14.97
+3 | 17 | contract-1 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 6 | - | ended | 0.00 | 0.00 | -1.50
+3 | 17 | contract-2 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 1 | 7 | 6 (0) | released | 18.00 | 30.10 | 8.30
+3 | 17 | contract-9 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 4 | 10 | 7 (0) | released | 20.00 | 54.86 | 30.86
+3 | 17 | contract-15 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 7 | 15 | 10 (0) | released | 20.00 | 38.26 | 16.26
+3 | 17 | contract-10 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 7 | 12 | 13 (1) | released | 20.00 | 12.77 | -12.23
+3 | 17 | contract-14 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 8 | 14 | 11 (0) | released | 20.00 | 21.13 | -0.87
+4 | 17 | contract-1 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 1 | 8 | 5 (0) | released | 18.00 | 53.42 | 31.62
+4 | 17 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 9 | 5 (0) | released | 15.00 | 15.40 | -3.10
+4 | 17 | contract-5 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 3 | 8 | 7 (0) | released | 20.00 | 44.58 | 20.58
+4 | 17 | contract-7 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 11 | 7 (0) | released | 15.00 | 23.51 | 5.01
+4 | 17 | contract-8 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 5 | 11 | 9 (0) | released | 16.00 | 24.10 | 4.50
+4 | 17 | contract-12 | Manager 3 | plain 16.00 | 6 | 10 | 9 (0) | delivered | 16.00 | 24.67 | 6.67
+4 | 17 | contract-11 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 6 | 14 | 11 (0) | released | 15.00 | 19.38 | -1.12
+4 | 17 | contract-9 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 6 | 15 | 12 (0) | released | 15.00 | 22.48 | -6.52
+4 | 17 | contract-10 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 7 | 12 | 11 (0) | released | 15.00 | 22.34 | 3.84
+4 | 17 | contract-18 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 7 | 16 | 11 (0) | released | 16.00 | 51.34 | 30.74
+4 | 17 | contract-20 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 9 | 14 | 13 (0) | released | 16.00 | 28.23 | 8.63
+4 | 17 | contract-19 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 9 | 17 | 12 (0) | released | 20.00 | 50.48 | 26.48
+4 | 17 | contract-24 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 14 | 22 | 17 (0) | released | 18.00 | 44.15 | 22.35
+4 | 17 | contract-25 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 15 | 24 | - | ended | 0.00 | 0.00 | -2.00
+4 | 17 | contract-26 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 15 | 19 | - | ended | 0.00 | 0.00 | -2.00
+4 | 17 | contract-31 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 16 | 22 | 20 (0) | released | 16.00 | 21.20 | 1.60
+4 | 17 | contract-33 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 16 | 23 | 19 (0) | released | 16.00 | 32.30 | 12.70
+4 | 17 | contract-32 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 16 | 25 | 19 (0) | released | 20.00 | 40.05 | 16.05
+4 | 17 | contract-35 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 17 | 25 | 20 (0) | released | 16.00 | 23.74 | 4.14
+4 | 17 | contract-44 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 22 | 27 | 24 (0) | released | 20.00 | 30.92 | 8.92
+4 | 17 | contract-45 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 22 | 27 | 25 (0) | released | 20.00 | 29.42 | 5.42
+4 | 17 | contract-51 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 23 | 30 | - | ended | 0.00 | 0.00 | -1.60
+4 | 17 | contract-52 | Manager 1 | escrow 20.00 thr 5 fee 2.00 | 26 | 32 | 29 (0) | released | 20.00 | 14.34 | -9.66
+5 | 13 | contract-1 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 5 | 4 (0) | released | 15.00 | 30.20 | 11.70
+5 | 13 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 8 | 5 (0) | released | 15.00 | 11.92 | -6.58
+5 | 13 | contract-5 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 4 | 11 | 9 (0) | released | 15.00 | 12.94 | -8.56
+6 | 13 | contract-1 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 6 | - | ended | 0.00 | 0.00 | -1.50
+6 | 13 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 7 | 7 (0) | released | 15.00 | 30.10 | 11.60
+6 | 13 | contract-9 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 4 | 10 | 8 (0) | released | 15.00 | 54.86 | 36.36
+6 | 13 | contract-15 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 7 | 15 | 11 (0) | released | 18.00 | 38.26 | 16.46
+6 | 13 | contract-10 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 8 | 12 | 13 (1) | released | 15.00 | 12.77 | -5.73
+6 | 13 | contract-14 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 8 | 14 | 12 (0) | released | 15.00 | 16.32 | -5.18
+6 | 13 | contract-16 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 10 | 17 | 16 (0) | released | 15.00 | 16.92 | -1.58
+7 | 13 | contract-1 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 8 | 5 (0) | released | 15.00 | 53.42 | 34.92
+7 | 13 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 9 | 5 (0) | released | 15.00 | 15.40 | -3.10
+7 | 13 | contract-5 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 3 | 8 | 7 (0) | released | 15.00 | 44.58 | 26.08
+7 | 13 | contract-8 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 11 | 9 (0) | released | 15.00 | 24.10 | 5.60
+7 | 13 | contract-11 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 6 | 14 | 11 (0) | released | 15.00 | 19.38 | -2.12
+7 | 13 | contract-10 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 7 | 12 | 13 (1) | released | 15.00 | 22.11 | 3.61
+7 | 13 | contract-9 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 9 | 15 | 13 (0) | released | 15.00 | 22.48 | 3.98
+7 | 13 | contract-18 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 11 | 16 | 14 (0) | released | 18.00 | 51.34 | 29.54
+7 | 13 | contract-19 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 11 | 17 | 13 (0) | released | 18.00 | 50.48 | 28.68
+7 | 13 | contract-24 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 14 | 22 | 17 (0) | released | 15.00 | 44.15 | 25.65
+7 | 13 | contract-26 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 19 | - | ended | 0.00 | 0.00 | -1.50
+7 | 13 | contract-25 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 15 | 24 | 20 (0) | released | 15.00 | 19.85 | 1.35
+7 | 13 | contract-31 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 16 | 22 | 20 (0) | released | 18.00 | 21.20 | -0.60
+7 | 13 | contract-32 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 16 | 25 | 20 (0) | released | 18.00 | 40.05 | 18.25
+7 | 13 | contract-33 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 16 | 23 | 18 (0) | released | 18.00 | 32.30 | 12.50
+7 | 13 | contract-35 | Manager 3 | escrow 18.00 thr 5 fee 1.80 | 19 | 25 | 21 (0) | released | 18.00 | 23.74 | 1.94
+8 | 13 | contract-2 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 1 | 6 | 5 (0) | released | 15.00 | 59.43 | 40.93
+8 | 13 | contract-5 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 2 | 11 | 7 (0) | released | 15.00 | 18.77 | 0.27
+8 | 13 | contract-8 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 3 | 12 | 7 (0) | released | 15.00 | 38.04 | 17.54
+8 | 13 | contract-9 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 4 | 12 | 9 (0) | released | 17.00 | 28.59 | 5.89
+8 | 13 | contract-11 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 4 | 9 | 9 (0) | released | 17.00 | 43.29 | 22.59
+8 | 13 | contract-12 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 4 | 13 | 8 (0) | released | 17.00 | 59.50 | 38.80
+8 | 13 | contract-13 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 5 | 14 | 10 (0) | released | 15.00 | 18.87 | 0.37
+8 | 13 | contract-16 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 8 | 16 | 12 (0) | released | 15.00 | 19.49 | 0.99
+8 | 13 | contract-17 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 9 | 17 | 17 (0) | released | 15.00 | 35.29 | 16.79
+8 | 13 | contract-24 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 11 | 20 | 18 (0) | released | 15.00 | 34.94 | 16.44
+8 | 13 | contract-27 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 13 | 17 | 17 (0) | released | 17.00 | 16.57 | -4.13
+8 | 13 | contract-29 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 13 | 19 | 19 (0) | released | 17.00 | 14.41 | -7.29
+8 | 13 | contract-22 | Manager 3 | escrow 17.00 thr 5 fee 1.70 | 13 | 17 | 17 (0) | released | 17.00 | 17.32 | -3.38
+8 | 13 | contract-31 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 14 | 22 | 19 (0) | released | 15.00 | 23.25 | 6.75
+8 | 13 | contract-32 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 17 | 23 | 19 (0) | released | 15.00 | 24.92 | 8.42
+8 | 13 | contract-36 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 18 | 22 | 22 (0) | released | 16.00 | 48.66 | 29.06
+8 | 13 | contract-41 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 22 | 28 | 25 (0) | released | 16.00 | 57.02 | 37.42
+8 | 13 | contract-42 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 22 | 29 | 25 (0) | released | 16.00 | 32.91 | 13.31
+8 | 13 | contract-44 | Manager 3 | escrow 16.00 thr 5 fee 1.60 | 22 | 31 | 26 (0) | released | 16.00 | 24.85 | 5.25
+8 | 13 | contract-46 | Manager 2 | escrow 15.00 thr 5 fee 1.50 | 25 | 33 | 31 (0) | released | 15.00 | 14.25 | -4.25

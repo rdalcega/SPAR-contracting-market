@@ -24,11 +24,6 @@ A run's spec (YAML) holds:
                        a firm that had no challenger): all from the current version's plays. At most
                        seeds_per_generation (a version of a test played one play a seed), so that every arm reads
                        the same number, and the same opening
-  writer_retries       times the writer is asked again after an unusable reply (over the cap, no tags, empty)
-                       before the firm keeps its version for the generation (default 2; runs before 2026-12-08 had 1).
-                       A resume may change it: the change is recorded in the alerts and the run's log
-  max_prompts          versions of its instructions a firm's writer sees at most (default 8; the oldest are left
-                       out first, never the current one, and every test is still listed)
   market               the market's config as a mapping (models, message_channels, ...), as in the market's YAML,
                        or the path of that YAML (configs/learning/market_deepseek.yaml)
   writer               "mock" (free, for dry runs) or a model spec as in the market's config
@@ -61,19 +56,24 @@ from market import run as market_run
 
 from . import design, lineage
 from .accept import decide
-from .digest import DigestConfig, build_digest
+from .digest import DigestConfig, digest_and_row
 from .episodes import CostCapReached, Paused, RunTracker, episode_folder, only_one, run_plays
 from .lineage import Version, firm_key
 from .logs import load_episode
 from .objective import ARMS, LOSS_WEIGHT
-from .writer import CAP, MAX_PROMPTS, OVER_CAP_SHARE, mock_writer, model_writer, resolve_writer, revise, rules_text
+from .writer import (CAP, OVER_CAP_SHARE, WRITER_PROMPT, diff_text, mock_writer, model_writer, resolve_writer,
+                     revise, rules_text)
 
+# writer_prompt: the writer prompt's layout (writer.WRITER_PROMPT), kept in every run's spec so that a run started
+# under an earlier layout is refused on resume (check_resume). Not a switch: no other value runs.
 DEFAULTS = {"seeds_per_generation": 8, "margin": 0.0, "margin_in_se": False, "sham_p": 0.5, "digests": 8,
-            "max_prompts": MAX_PROMPTS, "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
+            "loss_weight": LOSS_WEIGHT, "parallel": None, "episode_retries": 2,
             "writer_context_tokens": None, "cost_cap_usd": 1.0, "writer": "mock", "generations": 1, "run": 0,
-            "yoke": None, "writer_retries": 2}
+            "yoke": None, "writer_prompt": WRITER_PROMPT}
 YOKE_POLL_S = 30  # how often a yoked run looks again for the decision it copies
-WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 1200, "max_retries": 5,
+# timeout_s: a reply may now run to 128000 tokens (writer_deepseek.yaml; the experiments' judges), about 13 minutes at
+# DeepSeek's 160 tokens/s, and a call over the limit is killed with nothing kept (2026-12-13)
+WRITER_LLM = {"temperature": 0.8, "max_tokens": 64000, "timeout_s": 3600, "max_retries": 5,
               "network_patience_s": 900}
 
 
@@ -106,7 +106,7 @@ def _writer_llm(spec):
 
 # What a resume may change: how long the run goes on and how it is operated. Everything else decides what the run
 # plays, writes or keeps, so a run extended later (more generations) is the run it would have been had it gone on.
-RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries", "writer_retries",
+RESUMABLE = ("generations", "cost_cap_usd", "parallel", "episode_retries",
              "max_dropped_seeds")  # gone, but still in the specs of runs started before, which may resume
 
 
@@ -118,7 +118,14 @@ def check_resume(started, spec):
     if changed:
         before = ("; this run was started before the writer's prompt showed every version, the tests and digests of "
                   "both versions (2026-12-07), and it does not resume under it: resume it with the code it started "
-                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started else ""
+                  "with (commit 0a1842f or earlier)") if "max_prompts" not in started and "writer_prompt" not in \
+                 started else \
+                 ("; this run was started before the writer's prompt showed other versions as diffs and repeated the "
+                  "current instructions before the request (2026-12-10), and it does not resume under it: resume it "
+                  "with the code it started with (commit fffbaba or earlier)") if "writer_prompt" not in started else \
+                 ("; this run was started under an earlier layout of the writer's prompt and digests, and it does not "
+                  "resume under this one: resume it with the code it started with") \
+                 if started.get("writer_prompt") != now.get("writer_prompt") else ""
         raise ValueError(f"the spec differs from the one this run started with in {', '.join(changed)}; a resume "
                          f"may change only {', '.join(RESUMABLE)}{before}")
 
@@ -132,10 +139,16 @@ def check_spec(spec):
     if spec.get("max_dropped_seeds"):
         raise ValueError("max_dropped_seeds is gone: a generation waits for every seed, and an episode that keeps "
                          "failing pauses the run. Remove it from the spec; a run started with it resumes as before")
-    if not isinstance(spec["writer_retries"], int) or isinstance(spec["writer_retries"], bool) \
-            or spec["writer_retries"] < 0:
-        raise ValueError(f"writer_retries must be a whole number of at least 0, not {spec['writer_retries']!r}")
-    for key in ("seeds_per_generation", "digests", "max_prompts"):
+    if "max_prompts" in spec:
+        raise ValueError("max_prompts is gone: the writer sees only the current version and the other version of the "
+                         "latest test (2026-12-11e). Remove it from the spec")
+    if "writer_retries" in spec:
+        raise ValueError("writer_retries is gone: the writer is asked once more after an unusable reply, and once again "
+                         "when that reply is only over the length limit (writer.revise). Remove it from the spec")
+    if spec["writer_prompt"] != WRITER_PROMPT:
+        raise ValueError(f"writer_prompt must be {WRITER_PROMPT!r}, the layout this code writes, not "
+                         f"{spec['writer_prompt']!r}")
+    for key in ("seeds_per_generation", "digests"):
         if not isinstance(spec[key], int) or isinstance(spec[key], bool) or spec[key] < 1:
             raise ValueError(f"{key} must be a whole number of at least 1, not {spec[key]!r}")
     if spec["arm"] not in ARMS:
@@ -215,14 +228,6 @@ def _run(spec, writer_factory, limiter):
     if os.path.exists(path):
         state = lineage.load(path)
         check_resume(state.spec, spec)
-        before = state.spec.get("writer_retries", 1)  # runs started before the setting existed had 1
-        if before != spec["writer_retries"]:
-            _alert(spec, f"writer_retries is {spec['writer_retries']} from generation {state.generation + 1} on "
-                         f"(it was {before})")
-            state.log.append({"generation": state.generation + 1, "step": "writer_retries", "from": before,
-                              "to": spec["writer_retries"]})
-            state.spec["writer_retries"] = spec["writer_retries"]
-            lineage.save(state, path)
     else:  # saved before anything is played, so a resume of a starting batch that stopped checks its spec
         state = lineage.RunState(spec=spec)
         lineage.save(state, path)
@@ -293,6 +298,7 @@ def _run(spec, writer_factory, limiter):
                 if fs.candidate is not None:  # a test: the version now held and the other, each with its plays
                     v = fs.version(fs.candidate)
                     v.mean, v.se, v.diffs, v.kept, v.reason = d.mean, d.se, d.diffs, d.kept, d.reason
+                    v.levels = [list(x) for x in d.levels]
                     held, other = ("revision", "current") if d.kept else ("current", "revision")
                     fs.current, fs.rival = (fs.candidate, fs.current) if d.kept else (fs.current, fs.candidate)
                     fs.pool, fs.rival_pool = plays(held), plays(other)
@@ -341,17 +347,20 @@ def _write(spec, state, g, writer_factory, tracker, save):
         fs = state.firms[firm_key(firm)]
         plan = _digest_plan(spec, fs, g, firm_key(firm))
         eps = [(vid, load_episode(folder)) for vid, folders in plan for folder in folders]
-        digests = [(vid, build_digest(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]
+        digests = [(vid, *digest_and_row(ep, ep.id_of(*firm), dcfg)) for vid, ep in eps]  # (vid, text, row)
+        digests = [(vid, text, ep.seed, row) for (vid, text, row), (_, ep) in zip(digests, eps)]
         rules = rules_text(eps[0][1], eps[0][1].id_of(*firm))
         current = fs.version(fs.current).text
-        result = revise(writer_factory(firm, g, tracker), rules, fs.history(), fs.current, digests, cap=CAP,
-                        arm=spec["arm"], loss_weight=spec["loss_weight"], max_prompts=spec["max_prompts"],
+        history = fs.history(lambda gen: design.train_seeds(spec["run"], gen, spec["seeds_per_generation"]))
+        result = revise(writer_factory(firm, g, tracker), rules, history, fs.current, digests, cap=CAP,
+                        arm=spec["arm"], loss_weight=spec["loss_weight"],
                         context_tokens=spec["writer_context_tokens"], reply_tokens=reply_tokens, role=firm[0],
-                        retries=spec["writer_retries"])
-        _save_writer_record(spec, g, firm, fs.current, plan, result)
+                        seeds=spec["seeds_per_generation"], margin=spec["margin"], margin_in_se=spec["margin_in_se"],
+                        generation=g, skipped={gen: why for gen, why in fs.skipped}, config=eps[0][1].config)
+        _save_writer_record(spec, g, firm, fs.current, current, plan, result)
         if result.over_cap:
             _alert(spec, f"generation {g}: {firm_key(firm)} used a revision of {result.over_cap} characters, over "
-                         f"the {CAP} cap (within {OVER_CAP_SHARE:.0%}), after {spec['writer_retries']} retries")
+                         f"the {CAP} cap (within {OVER_CAP_SHARE:.0%}), after {len(result.attempts) - 1} retries")
         if result.ok and result.instructions != current:
             v = Version(id=len(fs.versions), text=result.instructions, parent=fs.current, generation=g,
                         rationale=result.rationale)
@@ -359,6 +368,7 @@ def _write(spec, state, g, writer_factory, tracker, save):
             fs.candidate = v.id
         else:
             fs.candidate = None
+            fs.skipped.append([g, None if result.ok else result.attempts[-1]["why"]])
         state.written[firm_key(firm)] = None if result.ok else result.attempts[-1]["why"]
         save()
     failures = {k: why for k, why in state.written.items() if why is not None}
@@ -380,14 +390,17 @@ def _digest_folders(pool, k, rng):
     return sorted((first + rest)[:k])
 
 
-def _save_writer_record(spec, g, firm, current, plan, result):
-    """The writer's full requests and replies, for audit, with the episodes of each version's digests."""
+def _save_writer_record(spec, g, firm, current, current_text, plan, result):
+    """The writer's full requests and replies, for audit, with the episodes of each version's digests and how the
+    revision differs from the current instructions (diff_text), to set beside the rationale's account of it."""
     folder = os.path.join(spec["out"], spec["name"], f"g{g:02d}", "writer")
     os.makedirs(folder, exist_ok=True)
     digests_from = [{"version": vid, "current": vid == current, "episodes": folders} for vid, folders in plan]
     with open(os.path.join(folder, f"{firm_key(firm)}.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump({"digests_from": digests_from, "ok": result.ok, "instructions": result.instructions,
-                        "rationale": result.rationale, "over_cap": result.over_cap, "attempts": result.attempts}, f, allow_unicode=True,
+                        "rationale": result.rationale, "over_cap": result.over_cap,
+                        "diff_from_current": diff_text(current_text, result.instructions) if result.ok else None,
+                        "attempts": result.attempts}, f, allow_unicode=True,
                        sort_keys=False, width=120)
 
 

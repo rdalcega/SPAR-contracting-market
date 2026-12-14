@@ -14,7 +14,6 @@ run: 70
 generations: 1
 seeds_per_generation: 8
 digests: 8
-max_prompts: 8
 margin: 0.0
 margin_in_se: false
 market: configs/learning/market_haiku_claude_code.yaml

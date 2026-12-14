@@ -1,0 +1,28 @@
+# As market_deepseek.yaml (every seat on DeepSeek V4.1 Flash 1017 through Vertex AI, thinking on, every message
+# channel on), but the summarizer, Claude Sonnet 5.5 at high effort, runs through Claude Code on the subscription
+# instead of Vertex (asked 2026-12-11): the project's Vertex quota for Claude Sonnet returned 429 even for a single
+# call. For exploratory runs (the Fable-profile test); the summarizer's price is notional, the seats' is billed.
+name: learning_market_deepseek_cc_summarizer
+message_channels: all
+models:
+  buyers: &deepseek
+    provider: vertex
+    base_url: https://aiplatform.googleapis.com/v1/projects/silicoase-researchers-agora/locations/global/endpoints/openapi
+    model: deepseek-ai/deepseek-v4.1-flash-1017-maas
+    price_in_per_m: 0.30
+    price_out_per_m: 1.20
+    temperature: 0.8
+    max_tokens: 32000
+    extra_body: {chat_template_kwargs: {thinking: true}}
+  managers: *deepseek
+  summarizer:
+    provider: claude_code
+    model: claude-sonnet-5-5
+    price_in_per_m: 2.0
+    price_out_per_m: 10.0
+    temperature: null
+    max_tokens: 8000
+    extra_body: {reasoning: {effort: high}}
+# market_deepseek.yaml's 300 s stall limit for the seats; a Claude Code summary call is one attempt of up to 300 s too.
+llm:
+  timeout_s: 300

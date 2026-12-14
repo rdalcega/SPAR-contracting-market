@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "a814cce057c104acfa61c84f07e171e66c728c525b5b582ec8ac787f68acf7a7",
+ "model": "claude-opus-5-5",
+ "pair": "buyer_0_g12_0.json",
+ "order": [
+  "all",
+  "two"
+ ],
+ "reply": "<comparison>\n**Revision A** makes two changes.\n- **Rule 6.** It adds \"(a mean of 4 is not enough)\". This repeats the existing bar of a mean of 3.5 or less over at least 5 readings, so it changes nothing in practice.\n- **Rule 12.** It now says never pay an arbiter fee on a result tested below 6. This is a real change, and it points the wrong way.\n  - The arbiter's reading has a standard deviation of 0.5, against 2 for the buyer's own readings. Once a dispute is lost, the arbiter's reading is the best estimate of quality, and the manager has already been paid.\n  - Episode 7 shows the cost. The buyer's readings averaged 4.2, but the arbiter read 6.9.\n  - Paying the 7.50 fee delivered a result worth 21.55, a net gain of about 14.\n  - Under A's rule the buyer would have refused the fee and lost that value entirely.\n  - Disputes are rare, so the expected harm is small, but A's main substantive change is negative.\n\n**Revision B** also makes small changes.\n- **Rule 3.** It now values a bid using the manager's tested mean when one exists, instead of a flat 6.5. The agent already did this informally, and it would let the agent accept more 15-credit bids from managers testing around 7 to 8. The price caps in the same rule still limit overreach.\n  - One risk: means built from few noisy readings are biased upward by selection.\n- **Value-share line removed.** This takes away a computation aid, but rule 1's formula still lets the agent compute the same figures.\n- **Dispute note in rule 6.** It is accurate and harmless.\n\nOverall, B is roughly neutral to mildly positive. A carries a concrete, if infrequent, downside.\n</comparison>\n<better>B</better>"
+}

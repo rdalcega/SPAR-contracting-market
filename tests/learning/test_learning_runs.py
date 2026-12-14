@@ -167,11 +167,21 @@ def test_a_run_that_is_running_cannot_be_started_again(tmp_path):
 def test_a_run_started_before_the_writers_new_prompt_does_not_resume_under_it(tmp_path):
     from learning.loop import check_resume
     now = check_spec(spec(tmp_path))
-    started = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "max_prompts"} | {"digests": 4}
-    with pytest.raises(ValueError, match=r"in digests, max_prompts; .* resume it with the code it started with"):
-        check_resume(started, now)
-    with pytest.raises(ValueError, match="started with in max_prompts; .*commit 0a1842f"):  # even with digests pinned
-        check_resume(started, check_spec(spec(tmp_path, digests=4)))
+    oldest = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"} | {"digests": 4}
+    with pytest.raises(ValueError, match=r"in digests, writer_prompt; .* resume it with the code it started with"):
+        check_resume(oldest, now)
+    with pytest.raises(ValueError, match="started with in writer_prompt; .*commit 0a1842f"):  # even with digests pinned
+        check_resume(oldest, check_spec(spec(tmp_path, digests=4)))
+    before_diffs = {k: v for k, v in json.loads(json.dumps(now)).items() if k != "writer_prompt"} | {"max_prompts": 8}
+    with pytest.raises(ValueError, match="started with in max_prompts, writer_prompt; .*as diffs.*commit fffbaba"):
+        check_resume(before_diffs, now)
+    before_latest = {**json.loads(json.dumps(now)), "writer_prompt": "2026-12-11d", "max_prompts": 8}
+    with pytest.raises(ValueError, match="in max_prompts, writer_prompt; .*an earlier layout"):
+        check_resume(before_latest, now)
+    with pytest.raises(ValueError, match="writer_prompt must be '2026-12-13d'"):  # not a switch
+        check_spec(spec(tmp_path, writer_prompt="2026-12-07"))
+    with pytest.raises(ValueError, match="max_prompts is gone"):
+        check_spec(spec(tmp_path, max_prompts=8))
 
 
 def test_a_run_extended_later_is_the_run_it_would_have_been_had_it_gone_on(tmp_path):
@@ -434,7 +444,7 @@ def test_a_harness_writer_gets_its_retry_as_one_message(tmp_path, monkeypatch):
         if folded:
             assert [m["role"] for m in sent[1]] == ["user"]
             assert sent[1][0]["content"].startswith(
-                prompt + "\n\n== YOUR PREVIOUS REPLY ==\nno tags\n\nYour reply could not be used: ")
+                prompt + "\n\n== YOUR REPLY 1, NOT USED ==\nno tags\n\nYour reply could not be used: ")
         else:
             assert sent[1] == result.attempts[1]["messages"]
 
@@ -539,7 +549,7 @@ def test_max_dropped_seeds_is_refused(tmp_path):
 
 
 def test_a_spec_without_seeds_digests_or_versions_to_show_is_refused(tmp_path):
-    for key in ("seeds_per_generation", "digests", "max_prompts"):
+    for key in ("seeds_per_generation", "digests"):
         for bad in (0, -1, 2.5, True):
             with pytest.raises(ValueError, match=f"{key} must be"):
                 check_spec(spec(tmp_path, **{key: bad}))
@@ -589,7 +599,7 @@ def test_a_prompt_too_long_for_the_writers_context_is_refused_before_any_call():
 def test_a_retry_that_would_outgrow_the_writers_context_is_not_sent_and_the_firm_keeps_its_version():
     calls = []
     complete = lambda m: calls.append(m) or "x" * 9_000  # an unusable reply of about 3,000 tokens
-    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=4_000,
+    r = revise(complete, "r" * 6_000, lineage.FirmState().history(), 0, [(0, "d")], context_tokens=7_000,
                reply_tokens=1_000, role="buyer")  # the first prompt fits; with that reply added, the retry does not
     assert len(calls) == 1 and not r.ok and "would not fit the writer's context" in r.attempts[-1]["why"]
 
@@ -606,6 +616,28 @@ def test_unusable_writer_replies_are_recorded_and_the_firm_keeps_its_version(tmp
     assert set(written["writer_failures"]) == {lineage.firm_key(f) for f in design.FIRMS}
     assert "no usable revision" in (tmp_path / "r" / "ALERTS.txt").read_text()
     assert all(fs.current == 0 and len(fs.versions) == 1 for fs in state.firms.values())
+
+
+def test_the_run_keeps_why_each_generation_had_no_challenger_and_the_next_writer_reads_it(tmp_path):
+    prompts = []
+
+    def factory(firm, g, trk):
+        def complete(msgs):
+            prompts.append((lineage.firm_key(firm), g, msgs[0]["content"]))
+            if g == 1:
+                return "no tags at all"
+            return "<instructions></instructions>" if firm == design.FIRMS[0] else "<instructions>Same.</instructions>"
+        return complete
+
+    state = run_loop(spec(tmp_path, generations=3), writer_factory=factory)
+    first, second = (state.firms[lineage.firm_key(f)] for f in design.FIRMS[:2])
+    assert first.skipped[0] == [1, "no <instructions> block"] and first.skipped[1] == [2, "the instructions are empty"]
+    assert second.skipped[0] == [1, "no <instructions> block"]
+    third = [p for k, g, p in prompts if k == lineage.firm_key(design.FIRMS[0]) and g == 3][0]
+    assert ("- generation 1: no challenger (the writer's reply could not be used: no <instructions> block): every "
+            "play used the current instructions.") in third
+    assert lineage.load(str(tmp_path / "r" / "state.json")).firms[lineage.firm_key(design.FIRMS[0])].skipped == \
+        first.skipped
 
 
 def test_a_writer_that_stops_partway_keeps_the_revisions_already_written(tmp_path):
@@ -704,8 +736,7 @@ def writer_prompt(tmp_path, arm, fs, **kw):
     s = check_spec(spec(tmp_path, arm=arm, **{"seeds_per_generation": 8, **kw}))
     plan = _digest_plan(s, fs, 3, "manager_0")
     digests = [(vid, f"DIGEST OF {folder}") for vid, folders in plan for folder in folders]
-    text = messages("RULES", fs.history(), fs.current, digests, arm=arm, max_prompts=s["max_prompts"],
-                    role="manager")[0]["content"]
+    text = messages("RULES", fs.history(), fs.current, digests, arm=arm, role="manager")[0]["content"]
     return plan, text
 
 
@@ -713,14 +744,19 @@ def test_the_sham_writer_sees_no_number_from_any_test_and_only_the_current_versi
     fs = firm_after_two_tests()
     plan, text = writer_prompt(tmp_path, "sham", fs)
     assert [(vid, len(folders)) for vid, folders in plan] == [(1, 8)] and set(plan[0][1]) == set(fs.pool)
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8 and ": VERSION 2 ==" not in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 8 and ": VERSION 2 (" not in text
     assert not any(folder in text for folder in fs.rival_pool)
-    tests = text.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0]
-    assert "version 1 (challenger) against version 0 (incumbent): challenger kept." in tests
+    tests = text.split("== THE LATEST TEST ==")[1].split("== NOTES ON READING")[0]
+    assert "version 1 (challenger) against version 0" not in tests  # only the latest test
     assert "version 2 (challenger) against version 1 (incumbent): challenger not kept." in tests
-    outside_digests = text.split("== EPISODE 1:")[0] + text.split("== REQUEST ==")[1]
-    for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "seed", "coin", "measure", "chance",
-                 "random", "probab"):
+    figures = "== FIGURES DERIVED FROM THE RULES ==" + text.split("== FIGURES DERIVED FROM THE RULES ==")[1].split(
+        "\n\n== ")[0]
+    assert figures in writer_prompt(tmp_path, "compete", fs)[1]  # from the rules alone: the same in every arm
+    outside_digests = text.split("== EPISODE 1")[0].replace(figures, "") + text.split("== REQUEST ==")[1]
+    # no number from any test, no keep rule, no interval and no word of a coin ("seed" and "random" are about the plays
+    # and the digests' draw, said the same in every arm)
+    for word in ("0.31", "0.47", "0.125", "0.2", "effect", "standard error", "on each seed", "coin", "measure",
+                 "probab", "above 0", "interval", "1.96"):
         assert word not in outside_digests.lower(), word
 
 
@@ -731,17 +767,49 @@ def test_the_other_arms_writers_see_each_tests_effect_and_digests_of_both_versio
     plan, text = writer_prompt(tmp_path, arm, fs)
     assert [(vid, len(folders)) for vid, folders in plan] == [(1, 4), (2, 4)]
     assert set(plan[0][1]) <= set(fs.pool) and set(plan[1][1]) <= set(fs.rival_pool)
-    assert (f"- generation 1: version 1 (challenger) against version 0 (incumbent): challenger kept; measured effect "
-            f"on {on} +0.310 per task (standard error 0.470, 8 seeds).") in text
+    assert "- generation 1:" not in text and "+0.310" not in text  # only the latest test
     assert (f"- generation 2: version 2 (challenger) against version 1 (incumbent): challenger not kept; measured "
-            f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds).") in text
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 4 and text.count(": VERSION 2 ==") == 4
-    assert text.index(": VERSION 2 ==") > text.rindex(": VERSION 1 (")  # the current version's digests first
+            f"effect on {on} -0.125 per task (standard error 0.200, 8 seeds; approximate 95% interval -0.517 to "
+            f"+0.267, the effect +/- 1.96 x standard error, a normal approximation).") in text
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 4
+    assert text.count(": VERSION 2 (THE OTHER VERSION: THE CHALLENGER OF THE LATEST TEST) ==") == 4
+    assert text.index(": VERSION 2 (") > text.rindex(": VERSION 1 (")  # the current version's digests first
     odd, _ = writer_prompt(tmp_path, arm, fs, digests=5)
     assert [len(folders) for _, folders in odd] == [3, 2]  # the current version takes the odd one
 
 
-def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_current_one(tmp_path):
+def test_the_writer_sees_the_other_version_in_full_and_the_current_one_last_before_the_request(tmp_path):
+    from learning.writer import AGAIN, LENGTHS, diff_text
+    current = "Rule A.\n\nRule B.\nOld anecdote."
+    assert diff_text(current, current + "\n") == \
+        "(the same text as the current instructions, blank lines and spaces at line ends aside)"
+    assert diff_text(current, "Rule A.\nRule B, changed.\nRule C.") == \
+        ('@ after "Rule A.":\n- Rule B.\n- Old anecdote.\n+ Rule B, changed.\n+ Rule C.\n'
+         "(1 other line the same as in the current instructions)")
+    placed = {diff_text("A\nB", other) for other in ("X\nA\nB", "A\nX\nB", "A\nB\nX")}  # where an insertion goes
+    assert placed == {'@ at the start:\n+ X\n(2 other lines the same as in the current instructions)',
+                      '@ after "A":\n+ X\n(2 other lines the same as in the current instructions)',
+                      '@ after "B":\n+ X\n(2 other lines the same as in the current instructions)'}
+    assert diff_text("A\nA", "A").startswith('@ after "A":\n- A')  # one of two equal lines went: the second
+    assert diff_text("x" * 70, "y").startswith('@ at the start:\n- ' + "x" * 70)
+    assert diff_text("x" * 70 + "\nB", "x" * 70 + "\nC").startswith('@ after "' + "x" * 60 + '...":')
+    fs = firm_after_two_tests()
+    _, text = writer_prompt(tmp_path, "compete", fs)
+    other = text.split("== THE OTHER VERSION: VERSION 2, THE CHALLENGER OF THE LATEST TEST ==")[1]
+    other = other.split("== HOW VERSIONS ARE TESTED ==")[0]
+    assert (f"Version 2 is shown in full, as written ({len(fs.version(2).text)} characters)." in other
+            and f"\n\n{fs.version(2).text}\n\nRationale (by the writer of version 2" in other
+            and other.rstrip().endswith("that writer's account, not an observation): Bids lost."))
+    assert "@ after" not in other  # the diff is the writer's record's, not the prompt's (diff_text, above)
+    again, request = text.split(f"== {AGAIN} ==\n\n")[1].split("\n\n== REQUEST ==\n\n")
+    assert again == fs.version(1).text and text.rindex("== EPISODE 8:") < text.index(f"== {AGAIN} ==")
+    assert LENGTHS not in text  # one line: its length is the request's
+    assert "AGAIN\", are 17 characters long, 2983 under the limit." in request
+    assert "Write your firm's revised instructions in full." in request
+    assert "verbatim" not in request and "copy each line" not in request
+
+
+def test_only_the_latest_tests_two_versions_are_shown_however_many_were_tried(tmp_path):
     fs = lineage.FirmState()
     for i in range(1, 12):
         fs.versions.append(lineage.Version(i, f"Rule {i}: " + "x" * 2900 + f"\nEnd of rule {i}.", 0 if i <= 3 else 3,
@@ -749,24 +817,22 @@ def test_the_writer_sees_every_version_in_full_and_the_cap_never_drops_the_curre
                                            kept=i == 3))
     fs.current, fs.pool = 3, [f"g11/s{s}_p0/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
-    versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
-    current = text.split("== YOUR FIRM'S CURRENT INSTRUCTIONS ==")[1].split("== VERSIONS OF")[0]
-    assert fs.version(3).text in current and fs.version(3).text not in versions  # pointed to, not repeated
-    assert "-- VERSION 3 (written for generation 3): YOUR FIRM'S CURRENT INSTRUCTIONS, shown above --" in versions
-    shown = [5, 6, 7, 8, 9, 10, 11]  # the 7 newest besides the current one, under the default cap of 8
+    head = "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 3, THE INCUMBENT OF THE LATEST TEST =="
+    current = text.split(head)[1].split("== THE OTHER VERSION")[0]
+    assert fs.version(3).text in current and fs.version(3).rationale in current
+    other = text.split("== THE OTHER VERSION: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==")[1]
+    assert "\n\nRule 11: " in other.split("== HOW VERSIONS")[0] and "Why 11: " in other.split("== HOW VERSIONS")[0]
+    before = text.split("== NOTES ON READING")[0]
     for v in fs.versions[1:]:
-        assert (v.text in versions) == (v.id in shown) and (v.rationale in versions) == (v.id in shown or v.id == 3)
-    assert "(The oldest versions are left out: 0, 1, 2, 4. Their tests are still listed below.)" in versions
-    _, small = writer_prompt(tmp_path, "compete", fs, max_prompts=1)
-    assert "left out: 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11." in small and "VERSION 3 (written for generation 3)" in small
-    for t in (text, small):  # every test is still listed
-        assert t.split("== TESTS BETWEEN VERSIONS ==")[1].split("== EPISODE 1:")[0].count("(challenger)") == 11
+        assert (v.rationale in before) == (v.id in (3, 11)), v.id
+    assert before.split("== THE LATEST TEST ==")[1].count("(challenger)") == 1  # generation 11's test only
     fs.versions[11].kept, fs.current, fs.rival = True, 11, 3  # version 11 then beat the old version 3
     fs.rival_pool = [f"g11/s{s}_p1/seed_{s}" for s in range(8)]
     _, text = writer_prompt(tmp_path, "compete", fs)
-    versions = text.split("== VERSIONS OF YOUR FIRM'S INSTRUCTIONS ==")[1].split("== TESTS BETWEEN VERSIONS ==")[0]
-    assert text.count(": VERSION 3 ==") == 4 and fs.version(3).text in versions  # its digests: never left out
-    assert "left out: 0, 1, 2, 4. Their" in versions  # 5 to 10 fill the cap, with 3 and 11
+    assert "== YOUR FIRM'S CURRENT INSTRUCTIONS: VERSION 11, THE CHALLENGER OF THE LATEST TEST ==" in text
+    assert text.count(": VERSION 3 (THE OTHER VERSION: THE INCUMBENT OF THE LATEST TEST) ==") == 4
+    assert "\n\nRule 3: " in text.split("== THE OTHER VERSION: VERSION 3, THE INCUMBENT OF THE LATEST TEST ==")[1].split(
+        "== HOW VERSIONS")[0]
 
 
 @pytest.mark.parametrize("arm", ["compete", "sham", "welfare", "compete_no_messages"])
@@ -774,13 +840,14 @@ def test_without_a_challenger_every_arms_writer_reads_8_digests_of_the_current_v
     fs = lineage.FirmState()  # generation 1: the starting batch's 8 plays
     fs.pool = [f"g00/s{s}_p0/seed_{s}" for s in range(8)]
     plan, text = writer_prompt(tmp_path, arm, fs)
-    assert plan == [(0, sorted(fs.pool))] and text.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
-    assert "(no tests yet)" in text and "-- VERSION 0 (the starting version): YOUR FIRM'S CURRENT" in text
+    assert plan == [(0, sorted(fs.pool))]
+    assert text.count(": VERSION 0 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE STARTING VERSION, NOT TESTED YET) ==") == 8
+    assert "== THE LATEST TEST ==\n\n(no test yet)" in text and "THE OTHER VERSION" not in text
     fs = firm_after_two_tests()  # then a generation without a challenger: both plays of 8 seeds, all of the current version
     fs.rival, fs.rival_pool, fs.pool = None, [], fs.pool + fs.rival_pool
     plan, text = writer_prompt(tmp_path, arm, fs)
     assert [vid for vid, _ in plan] == [1] and len({folder.rsplit("/", 1)[1] for folder in plan[0][1]}) == 8
-    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS) ==") == 8
+    assert text.count(": VERSION 1 (YOUR FIRM'S CURRENT INSTRUCTIONS: THE INCUMBENT OF THE LATEST TEST) ==") == 8
 
 
 def test_every_arm_reads_as_many_digests_as_seeds_at_most_so_the_opening_stays_the_same(tmp_path):
@@ -789,7 +856,7 @@ def test_every_arm_reads_as_many_digests_as_seeds_at_most_so_the_opening_stays_t
     plans, openings = {}, set()
     for arm in ("compete", "sham", "welfare", "compete_no_messages"):
         plans[arm], text = writer_prompt(tmp_path, arm, two_seeds, seeds_per_generation=2)  # digests: 8
-        openings.add(text.split("\n\n== MARKET RULES")[0])
+        openings.add(text.split("\n\n== HOW YOUR FIRM IS JUDGED")[0])
     assert [len(folders) for _, folders in plans["compete"]] == [1, 1] and len(plans["sham"][0][1]) == 2
     assert len(openings) == 1 and "digests of 2 recent markets" in openings.pop()
 
@@ -871,64 +938,9 @@ def test_a_yoked_run_waits_until_the_run_it_copies_has_decided_that_generation(t
 # --- writer retries --------------------------------------------------------------------------------------------
 
 
-def flaky_writer(bad_replies):
-    """A writer whose first `bad_replies` replies in each prompt are unusable, then a usable one."""
-    def factory(firm, g, trk):
-        calls = [0]
-
-        def complete(msgs):
-            calls[0] += 1
-            if calls[0] <= bad_replies:
-                return "<instructions>" + "x" * 4000 + "</instructions>"  # over the cap
-            return f"<instructions>Rule {g} for {firm}.</instructions><rationale>r</rationale>"
-        return complete
-    return factory
-
-
-@pytest.mark.parametrize("retries,ok", [(1, False), (2, True)])
-def test_the_writer_is_asked_again_writer_retries_times(tmp_path, retries, ok):
-    state = run_loop(spec(tmp_path, writer_retries=retries), writer_factory=flaky_writer(2))
-    written = [e for e in state.log if e["step"] == "written"][0]
-    assert bool(written["writer_failures"]) is not ok
-    assert all((len(fs.versions) == 2) is ok for fs in state.firms.values())
-
-
-def test_a_resume_may_change_writer_retries_and_the_change_is_recorded(tmp_path):
-    run_loop(spec(tmp_path, writer_retries=1), writer_factory=flaky_writer(2))
-    state = run_loop(spec(tmp_path, generations=2, writer_retries=2), writer_factory=flaky_writer(2))
-    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
-    assert "writer_retries is 2 from generation 2 on (it was 1)" in (tmp_path / "r" / "ALERTS.txt").read_text()
-    assert not [e for e in state.log if e["step"] == "written"][1]["writer_failures"]
-    assert lineage.load(str(tmp_path / "r" / "state.json")).spec["writer_retries"] == 2
-
-
-def test_a_run_started_before_writer_retries_resumes_and_takes_the_new_default(tmp_path):
-    run_loop(spec(tmp_path))
-    path = str(tmp_path / "r" / "state.json")
-    state = lineage.load(path)
-    del state.spec["writer_retries"]  # as saved by a run started before the setting
-    lineage.save(state, path)
-    state = run_loop(spec(tmp_path, generations=2))
-    assert {"generation": 2, "step": "writer_retries", "from": 1, "to": 2} in state.log
-    with pytest.raises(ValueError, match="writer_retries"):
-        check_spec(spec(tmp_path, writer_retries=-1))
-
-
-def test_a_retry_after_instructions_over_the_cap_names_a_target_with_room_to_spare():
-    sent = []
-
-    def complete(msgs):
-        sent.append(msgs)
-        return "<instructions>" + "x" * 3056 + "</instructions>" if len(sent) == 1 else \
-            "<instructions>short</instructions><rationale>r</rationale>"
-    versions = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": None, "kept": None, "mean": None,
-                 "se": None, "seeds": 0}]
-    result = revise(complete, "rules", versions, 0, [(0, "digest")], role="buyer")
-    assert result.ok and result.instructions == "short"
-    retry = sent[1][-1]["content"]
-    assert "3056 characters, 56 over the 3000-character limit" in retry and "about 2700 characters" in retry
-    assert writer.retry_message("no tags", "no <instructions> block") == writer.RETRY.format(
-        why="no <instructions> block", cap=writer.CAP)
+def test_writer_retries_is_gone_and_refused(tmp_path):
+    with pytest.raises(ValueError, match="writer_retries is gone"):
+        check_spec(spec(tmp_path, writer_retries=2))
 
 
 def _replies(lengths):
@@ -947,21 +959,21 @@ VERSIONS = [{"id": 0, "generation": 0, "text": "", "rationale": "", "parent": No
 
 def test_after_the_last_retry_the_shortest_reply_a_little_over_the_cap_is_used():
     complete, sent = _replies([3180, 3092, 3119])  # pilot8r_compete g09 manager_0 ended 3180, 3092, 3019
-    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="manager", retries=2)
-    assert len(sent) == 3  # every retry is still asked for first
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="manager")
+    assert len(sent) == 3  # every retry is still asked for first: the retry, then the one for length alone
     assert result.ok and result.over_cap == 3092 and len(result.instructions) == 3092
     assert len(result.attempts) == 3 and all(a["why"] for a in result.attempts)
 
 
 def test_a_reply_that_fits_on_a_retry_is_used_as_before_and_one_far_over_the_cap_never():
     complete, _ = _replies([3100, 2900])
-    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2)
+    result = revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer")
     assert result.ok and result.over_cap is None and len(result.instructions) == 2900
     ceiling = int(writer.CAP * (1 + writer.OVER_CAP_SHARE))
     complete, _ = _replies([ceiling + 1] * 3)
-    assert not revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).ok
+    assert not revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer").ok
     complete, _ = _replies([ceiling + 1, ceiling + 9, ceiling])
-    assert revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer", retries=2).over_cap == ceiling
+    assert revise(complete, "rules", VERSIONS, 0, [(0, "digest")], role="buyer").over_cap == ceiling
 
 
 def test_a_run_records_a_revision_used_over_the_cap_and_plays_it(tmp_path):
@@ -974,3 +986,11 @@ def test_a_run_records_a_revision_used_over_the_cap_and_plays_it(tmp_path):
     assert (tmp_path / "r" / "ALERTS.txt").read_text().count("used a revision of 3040 characters") == 5
     record = yaml.safe_load((tmp_path / "r" / "g01" / "writer" / "buyer_0.yaml").read_text())
     assert record["ok"] and record["over_cap"] == 3040 and len(record["attempts"]) == 3
+
+
+def test_after_a_revision_used_over_the_cap_the_next_request_says_by_how_much_it_is_over(tmp_path):
+    def factory(firm, g, trk):
+        return lambda msgs: "<instructions>" + "y" * 3040 + "</instructions><rationale>r</rationale>"
+    run_loop(spec(tmp_path, generations=2, arm="sham", sham_p=1.0), writer_factory=factory)  # every revision kept
+    record = yaml.safe_load((tmp_path / "r" / "g02" / "writer" / "buyer_0.yaml").read_text())
+    assert "are 3040 characters long, 40 over the limit" in record["attempts"][0]["messages"][0]["content"]

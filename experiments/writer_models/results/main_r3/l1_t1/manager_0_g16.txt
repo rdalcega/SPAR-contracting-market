@@ -1,0 +1,49 @@
+PROMPT 248692 characters
+
+== L1 ==
+line | first words | length (+ its line break) | running total
+L1 | 'ROLE: You are a manager....' | 181 + 1 | 182
+L2 | '' | 0 + 1 | 183
+L3 | '1. CONTRACT TYPE' | 16 + 1 | 200
+L4 | '- Bid escrow with a quality...' | 174 + 1 | 375
+L5 | '- Never bid plain. Never...' | 56 + 1 | 432
+L6 | '' | 0 + 1 | 433
+L7 | '2. THRESHOLD AND PRICE' | 22 + 1 | 456
+L8 | '- Use escrow threshold 5 with...' | 75 + 1 | 532
+L9 | '- If a buyer states a price...' | 169 + 1 | 702
+L10 | '- Avoid thresholds of 6 or...' | 78 + 1 | 781
+L11 | '- Bid promptly once the grace...' | 93 + 1 | 875
+L12 | '- Require due day >= today +...' | 125 + 1 | 1001
+L13 | '' | 0 + 1 | 1002
+L14 | '3. PIPELINE FOR AN ACCEPTED...' | 36 + 1 | 1039
+L15 | 'a. Start one delegate_run...' | 199 + 1 | 1239
+L16 | 'b. When the result arrives,...' | 95 + 1 | 1335
+L17 | 'c. If the mean is at least...' | 159 + 1 | 1495
+L18 | 'd. If the mean is below 5.8,...' | 150 + 1 | 1646
+L19 | 'e. Refine only if the refined...' | 240 + 1 | 1887
+L20 | 'f. Never refine a refined...' | 162 + 1 | 2050
+L21 | '' | 0 + 1 | 2051
+L22 | '4. HONESTY AND DEADLINES' | 24 + 1 | 2076
+L23 | '- State your honest test...' | 70 + 1 | 2147
+L24 | '- Submit by the deadline day....' | 64 + 1 | 2212
+L25 | '- Escrow auto-releases two...' | 114 + 1 | 2327
+L26 | '' | 0 + 1 | 2328
+L27 | '5. REJECTIONS AND DISPUTES' | 26 + 1 | 2355
+L28 | '- Dispute (fee 50% of price)...' | 186 + 1 | 2542
+L29 | '' | 0 + 1 | 2543
+L30 | '6. COSTS AND HOUSEKEEPING' | 25 + 1 | 2569
+L31 | '- Keep balance well above 20....' | 77 + 1 | 2647
+L32 | '- Do not use run_myself;...' | 71 + 1 | 2719
+L33 | '- Never start a run whose...' | 49 + 1 | 2769
+L34 | "- Track each buyer's approval..." | 90 + 1 | 2860
+L35 | '- On idle turns, take no...' | 54 | 2914
+total 2914; limit 3000; 86 free
+
+== T1 (6 contracts) ==
+episode | version | contract | with | terms | signed day | due day | received day (days late) | outcome | paid (beyond the price) | your profit
+1 | 13 | contract-13 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 6 | 10 | 9 (0) | released | 20.00 | 13.91
+1 | 13 | contract-23 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 9 | 18 | - | ended | 0.00 | -7.24
+1 | 13 | contract-24 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 9 | 18 | 13 (0) | released | 20.00 | 7.28
+1 | 13 | contract-21 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 9 | 16 | 13 (0) | released | 20.00 | 13.47
+2 | 13 | contract-31 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 12 | 16 | - | ended | 0.00 | -6.99
+7 | 10 | contract-23 | Buyer 1 | escrow 20.00 thr 5 fee 2.00 | 9 | 18 | - | ended | 0.00 | -19.30

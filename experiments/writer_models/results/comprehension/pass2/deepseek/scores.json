@@ -1,0 +1,80 @@
+{
+ "all": "594/597",
+ "samples": {
+  "buyer_0_g18": 3,
+  "buyer_1_g11": 3,
+  "manager_0_g09": 3,
+  "manager_1_g19": 3
+ },
+ "by_type": {
+  "complex": "272/273",
+  "factual": "322/324"
+ },
+ "by_section": {
+  "current": "24/24",
+  "episodes": "141/141",
+  "latest": "132/132",
+  "lengths": "71/72",
+  "notes": "24/24",
+  "opening": "12/12",
+  "other": "60/60",
+  "rules": "24/24",
+  "table": "84/84",
+  "tested": "22/24"
+ },
+ "by_prompt": {
+  "buyer_0_g18_0.json": "50/50",
+  "buyer_0_g18_1.json": "50/50",
+  "buyer_0_g18_2.json": "50/50",
+  "buyer_1_g11_0.json": "49/50",
+  "buyer_1_g11_1.json": "49/50",
+  "buyer_1_g11_2.json": "50/50",
+  "manager_0_g09_0.json": "49/49",
+  "manager_0_g09_1.json": "49/49",
+  "manager_0_g09_2.json": "49/49",
+  "manager_1_g19_0.json": "50/50",
+  "manager_1_g19_1.json": "49/50",
+  "manager_1_g19_2.json": "50/50"
+ },
+ "misses": [
+  {
+   "file": "buyer_1_g11_0.json",
+   "firm": "buyer_1",
+   "generation": 11,
+   "sample": 0,
+   "id": "c15",
+   "type": "complex",
+   "section": "lengths",
+   "ok": false,
+   "given": 17,
+   "truth": 1,
+   "q": "Which line of the text to edit is the longest? Give its line number."
+  },
+  {
+   "file": "buyer_1_g11_1.json",
+   "firm": "buyer_1",
+   "generation": 11,
+   "sample": 1,
+   "id": "f10",
+   "type": "factual",
+   "section": "tested",
+   "ok": false,
+   "given": "yes",
+   "truth": "no",
+   "q": "If the instructions in your reply are exactly the same as the current ones, will your firm have a challenger in the next generation?"
+  },
+  {
+   "file": "manager_1_g19_1.json",
+   "firm": "manager_1",
+   "generation": 19,
+   "sample": 1,
+   "id": "f10",
+   "type": "factual",
+   "section": "tested",
+   "ok": false,
+   "given": "yes",
+   "truth": "no",
+   "q": "If the instructions in your reply are exactly the same as the current ones, will your firm have a challenger in the next generation?"
+  }
+ ]
+}

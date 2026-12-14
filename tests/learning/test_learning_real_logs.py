@@ -59,7 +59,7 @@ def test_real_excerpts_are_deliberation_about_their_contract_and_never_repeat(ep
         for pid in ep.participants:
             fd = firm_data(ep, pid)
             text = build_digest(ep, pid, DigestConfig(max_chars=10**9))
-            section = text.split("== REASONING ABOUT YOUR BEST AND WORST CONTRACTS ==")[1].split("== MESSAGES ==")[0]
+            section = text.split("== REASONING ABOUT THREE OF YOUR CONTRACTS ==")[1].split("== MESSAGES ==")[0]
             current, seen = None, set()
             for line in section.split("\n"):
                 if line.startswith("-- contract-"):
@@ -68,7 +68,7 @@ def test_real_excerpts_are_deliberation_about_their_contract_and_never_repeat(ep
                     labels |= {r["label"] for r in fd.events.get("run", []) if r["contract"] == current}
                     c = fd.contracts[current]
                     patterns = [_ident(x) for x in {current, c["post"], c["task"], *labels}]
-                elif current and line.startswith("  ") and not line.startswith("  [day ") and line.strip():
+                elif current and line.startswith("  ") and not re.match(r"  \[d\d+", line) and line.strip():
                     body = line.strip().removeprefix("...")
                     assert _REASONING.search(body), (ep.folder, pid, body[:80])
                     key = _norm(body)

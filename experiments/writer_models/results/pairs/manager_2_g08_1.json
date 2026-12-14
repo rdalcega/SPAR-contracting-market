@@ -1,0 +1,10 @@
+{
+ "prompt_sha": "95d3bd6417a8b99f431beb576022c281d2f727ee31669f57e1a69fbc0a12cab7",
+ "model": "claude-opus-5-5",
+ "pair": "manager_2_g08_1.json",
+ "order": [
+  "two",
+  "all"
+ ],
+ "reply": "<comparison>\nRevision A is more likely to score higher, mainly because Revision B brings back the cap of three open bids.\n\n**Revision B's main risk: the three-bid cap.**\n- That cap appeared in v4, v5 and v7, and all three scored below v3.\n- In one v7 episode, stale bids held all three slots and the firm earned only 17 credits.\n- B also narrows prices to 16-18, which is v7's range; v7 measured -0.668 per task against v3.\n- B's one new idea is a fresh replacement run when the first result reads below 3. In a v3 episode exactly this rescued a contract (contract-11 in episode 3), but it is a small gain.\n- B also drops the late-submission rule and the explicit statement that own runs lost money. Neither matters much.\n\n**Revision A: closer to v3, with one risky rule.**\n- A keeps v3's unlimited free open bids.\n- It adds a \"no more than 2 accepted contracts waiting for a run\" check. This could suppress bidding somewhat; in the best v3 episode, many contracts queued and still made money. However, the rule only counts contracts with no run started, so its practical bite is modest.\n- A keeps the v7 acceptance check and lets bids follow buyers' stated caps down to a floor of 13. Accepted prices of 13-15 were still profitable in the logs.\n\n**Overall:** A preserves the mechanism behind v3's best episodes, which was broad bidding that won more contracts. B reinstates the cap that has repeatedly coincided with losses.\n</comparison>\n<better>A</better>"
+}

@@ -1,0 +1,480 @@
+{
+ "prompt_sha": "733608e922243622e9e35aefbaaa5755e2651097c251463dd03cf3c47fbfd321",
+ "model": "claude-haiku-5-5",
+ "firm": "manager_1",
+ "generation": 19,
+ "sample": 0,
+ "questions": [
+  {
+   "id": "f01",
+   "type": "factual",
+   "kind": "count",
+   "section": "opening",
+   "q": "At most how many characters long may your firm's revised instructions be?",
+   "truth": 3000,
+   "tol": null
+  },
+  {
+   "id": "f02",
+   "type": "factual",
+   "kind": "number",
+   "section": "rules",
+   "q": "What is the standard deviation of a buyer's test reading around a result's quality?",
+   "truth": 2.0,
+   "tol": null
+  },
+  {
+   "id": "f03",
+   "type": "factual",
+   "kind": "number",
+   "section": "rules",
+   "q": "What percentage of the price is the dispute fee a manager deposits to dispute a rejection?",
+   "truth": 50.0,
+   "tol": null
+  },
+  {
+   "id": "f04",
+   "type": "factual",
+   "kind": "count",
+   "section": "current",
+   "q": "What is the version number of your firm's current instructions?",
+   "truth": 16,
+   "tol": null
+  },
+  {
+   "id": "f05",
+   "type": "factual",
+   "kind": "choice",
+   "section": "current",
+   "q": "In the latest test, were your firm's current instructions the challenger or the incumbent? Options: challenger, incumbent.",
+   "truth": "challenger",
+   "tol": null
+  },
+  {
+   "id": "f06",
+   "type": "factual",
+   "kind": "count",
+   "section": "other",
+   "q": "What is the version number of the other version?",
+   "truth": 15,
+   "tol": null
+  },
+  {
+   "id": "f07",
+   "type": "factual",
+   "kind": "count",
+   "section": "other",
+   "q": "How many characters long is the other version?",
+   "truth": 2806,
+   "tol": null
+  },
+  {
+   "id": "f08",
+   "type": "factual",
+   "kind": "count",
+   "section": "other",
+   "q": "The comparison of the other version with the current instructions says how many lines the two have the same. How many?",
+   "truth": 18,
+   "tol": null
+  },
+  {
+   "id": "f09",
+   "type": "factual",
+   "kind": "yesno",
+   "section": "tested",
+   "q": "Would a challenger whose measured effect is exactly 0 be kept?",
+   "truth": "no",
+   "tol": null
+  },
+  {
+   "id": "f10",
+   "type": "factual",
+   "kind": "yesno",
+   "section": "tested",
+   "q": "If the instructions in your reply are exactly the same as the current ones, will your firm have a challenger in the next generation?",
+   "truth": "no",
+   "tol": null
+  },
+  {
+   "id": "f11",
+   "type": "factual",
+   "kind": "count",
+   "section": "latest",
+   "q": "In which generation was the latest test played?",
+   "truth": 18,
+   "tol": null
+  },
+  {
+   "id": "f12",
+   "type": "factual",
+   "kind": "number",
+   "section": "latest",
+   "q": "What was the latest test's measured effect on your firm's score per task, with its sign, as the prompt gives it?",
+   "truth": 0.399,
+   "tol": 0.0005
+  },
+  {
+   "id": "f13",
+   "type": "factual",
+   "kind": "number",
+   "section": "latest",
+   "q": "What was the standard error of the latest test's measured effect?",
+   "truth": 0.387,
+   "tol": 0.0005
+  },
+  {
+   "id": "f14",
+   "type": "factual",
+   "kind": "number",
+   "section": "latest",
+   "q": "In the latest test, on seed 711801, what was your firm's score per task with the challenger?",
+   "truth": 0.047,
+   "tol": 0.0005
+  },
+  {
+   "id": "f15",
+   "type": "factual",
+   "kind": "ids",
+   "section": "latest",
+   "q": "Which episodes are plays of seed 711804?",
+   "truth": [
+    3,
+    4
+   ],
+   "tol": null
+  },
+  {
+   "id": "f16",
+   "type": "factual",
+   "kind": "ids",
+   "section": "notes",
+   "q": "In which episodes did your firm's agent follow the other version?",
+   "truth": [
+    2,
+    4,
+    7,
+    8
+   ],
+   "tol": null
+  },
+  {
+   "id": "f17",
+   "type": "factual",
+   "kind": "count",
+   "section": "notes",
+   "q": "Which episode was played on the same seed as episode 7?",
+   "truth": 6,
+   "tol": null
+  },
+  {
+   "id": "f18",
+   "type": "factual",
+   "kind": "number",
+   "section": "table",
+   "q": "What was your firm's score in episode 6?",
+   "truth": 45.55,
+   "tol": 0.005
+  },
+  {
+   "id": "f19",
+   "type": "factual",
+   "kind": "count",
+   "section": "table",
+   "q": "How many contracts did your firm have in episode 7?",
+   "truth": 7,
+   "tol": null
+  },
+  {
+   "id": "f20",
+   "type": "factual",
+   "kind": "count",
+   "section": "episodes",
+   "q": "For how many days did the market of episode 8 run?",
+   "truth": 22,
+   "tol": null
+  },
+  {
+   "id": "f21",
+   "type": "factual",
+   "kind": "number",
+   "section": "episodes",
+   "q": "In episode 5, what was your firm's profit on contract-2?",
+   "truth": 9.32,
+   "tol": 0.005
+  },
+  {
+   "id": "f22",
+   "type": "factual",
+   "kind": "label",
+   "section": "episodes",
+   "q": "In episode 5, who was the other party of contract-12?",
+   "truth": "Buyer 2",
+   "tol": null
+  },
+  {
+   "id": "f23",
+   "type": "factual",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In episode 3, how many times did your firm's agent write its memory?",
+   "truth": 63,
+   "tol": null
+  },
+  {
+   "id": "f24",
+   "type": "factual",
+   "kind": "ids",
+   "section": "episodes",
+   "q": "In episode 5, which contracts does the section of reasoning about your best and worst contracts cover? Give their numbers (19 for contract-19).",
+   "truth": [
+    2,
+    10,
+    12,
+    18
+   ],
+   "tol": null
+  },
+  {
+   "id": "f25",
+   "type": "factual",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In episode 3, how many messages did your firm's agent send or receive?",
+   "truth": 2,
+   "tol": null
+  },
+  {
+   "id": "f26",
+   "type": "factual",
+   "kind": "count",
+   "section": "lengths",
+   "q": "How many characters long is line 11 of the text to edit?",
+   "truth": 176,
+   "tol": null
+  },
+  {
+   "id": "f27",
+   "type": "factual",
+   "kind": "count",
+   "section": "lengths",
+   "q": "How many characters long is the text to edit, in all?",
+   "truth": 2889,
+   "tol": null
+  },
+  {
+   "id": "c01",
+   "type": "complex",
+   "kind": "count",
+   "section": "latest",
+   "q": "On which seed of the latest test did the other version do best against the current instructions (the largest difference in score per task in favour of the other version)? Give the seed.",
+   "truth": 711803,
+   "tol": null
+  },
+  {
+   "id": "c02",
+   "type": "complex",
+   "kind": "ids",
+   "section": "latest",
+   "q": "Which episodes, if any, are plays of that seed?",
+   "truth": [
+    1,
+    2
+   ],
+   "tol": null
+  },
+  {
+   "id": "c03",
+   "type": "complex",
+   "kind": "count",
+   "section": "latest",
+   "q": "On how many seeds of the latest test did the current instructions score higher per task than the other version? Go by the differences the prompt gives, and count a difference of 0.000 as neither.",
+   "truth": 4,
+   "tol": null
+  },
+  {
+   "id": "c04",
+   "type": "complex",
+   "kind": "number",
+   "section": "latest",
+   "q": "Over the seeds of the latest test, by how much on average did the current instructions' score per task exceed the other version's? Negative if it fell short.",
+   "truth": 0.399,
+   "tol": 0.0015
+  },
+  {
+   "id": "c05",
+   "type": "complex",
+   "kind": "yesno",
+   "section": "latest",
+   "q": "Was the latest test's measured effect more than twice its standard error away from zero?",
+   "truth": "no",
+   "tol": null
+  },
+  {
+   "id": "c06",
+   "type": "complex",
+   "kind": "ids",
+   "section": "latest",
+   "q": "Which seeds of the latest test have no play among the episodes?",
+   "truth": [
+    711800,
+    711801,
+    711806
+   ],
+   "tol": null
+  },
+  {
+   "id": "c07",
+   "type": "complex",
+   "kind": "number",
+   "section": "table",
+   "q": "Over the episodes played with the current instructions, what is the mean of your firm's score per task? Give 3 decimals.",
+   "truth": 1.403,
+   "tol": 0.0015
+  },
+  {
+   "id": "c08",
+   "type": "complex",
+   "kind": "count",
+   "section": "table",
+   "q": "Over the episodes, which version had the higher mean score per task for your firm? Give its version number.",
+   "truth": 15,
+   "tol": null
+  },
+  {
+   "id": "c09",
+   "type": "complex",
+   "kind": "number",
+   "section": "table",
+   "q": "Episodes 1 and 2 were played on the same seed. By how much did your firm's score per task with the current instructions exceed its score per task with the other version on that seed, in those two episodes? Negative if it fell short.",
+   "truth": -0.787,
+   "tol": 0.0015
+  },
+  {
+   "id": "c10",
+   "type": "complex",
+   "kind": "count",
+   "section": "table",
+   "q": "Among the pairs of episodes played on the same seed, in how many did the episode with the current instructions have the higher score?",
+   "truth": 1,
+   "tol": null
+  },
+  {
+   "id": "c11",
+   "type": "complex",
+   "kind": "count",
+   "section": "table",
+   "q": "Over all the episodes played with the current instructions, how many contracts did your firm have in total?",
+   "truth": 36,
+   "tol": null
+  },
+  {
+   "id": "c12",
+   "type": "complex",
+   "kind": "count",
+   "section": "lengths",
+   "q": "If line 22 of the text to edit were deleted, together with one line break, how many characters long would the text be?",
+   "truth": 2727,
+   "tol": null
+  },
+  {
+   "id": "c13",
+   "type": "complex",
+   "kind": "count",
+   "section": "lengths",
+   "q": "If a new line of 109 characters were added right after line 21 of the text to edit, how many characters long would the text be?",
+   "truth": 2999,
+   "tol": null
+  },
+  {
+   "id": "c14",
+   "type": "complex",
+   "kind": "yesno",
+   "section": "lengths",
+   "q": "Would that text be within the length limit for your firm's instructions?",
+   "truth": "yes",
+   "tol": null
+  },
+  {
+   "id": "c15",
+   "type": "complex",
+   "kind": "count",
+   "section": "lengths",
+   "q": "Which line of the text to edit is the longest? Give its line number.",
+   "truth": 27,
+   "tol": null
+  },
+  {
+   "id": "c16",
+   "type": "complex",
+   "kind": "yesno",
+   "section": "other",
+   "q": "Is this line of the current instructions, word for word, also a line of the other version? The line: - Never submit a mean below the threshold. Stated quality must equal your test mean.",
+   "truth": "yes",
+   "tol": null
+  },
+  {
+   "id": "c17",
+   "type": "complex",
+   "kind": "yesno",
+   "section": "other",
+   "q": "Is this line of the current instructions, word for word, also a line of the other version? The line: - On acceptance, delegate_run an employee fresh run immediately (cost ~4, quality ~5.8, 1-2 days). Never use run_myself, including for refines; manager runs cost 8-17 and lost money.",
+   "truth": "no",
+   "tol": null
+  },
+  {
+   "id": "c18",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In episode 6, on how many of your firm's contracts was the result received after the due day?",
+   "truth": 5,
+   "tol": null
+  },
+  {
+   "id": "c19",
+   "type": "complex",
+   "kind": "label",
+   "section": "episodes",
+   "q": "In episode 6, with which other party did your firm make the most profit in all, over its contracts with that party?",
+   "truth": "Buyer 1",
+   "tol": null
+  },
+  {
+   "id": "c20",
+   "type": "complex",
+   "kind": "number",
+   "section": "episodes",
+   "q": "In episode 6, what was the mean of all your firm's readings of result R-588? Give 2 decimals.",
+   "truth": 4.8999999999999995,
+   "tol": 0.0051
+  },
+  {
+   "id": "c21",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In which episode did your firm make its largest profit on a single contract? Give the episode number.",
+   "truth": 1,
+   "tol": null
+  },
+  {
+   "id": "c22",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "And which contract was it? Give its number (19 for contract-19).",
+   "truth": 2,
+   "tol": null
+  },
+  {
+   "id": "c23",
+   "type": "complex",
+   "kind": "count",
+   "section": "episodes",
+   "q": "In how many of the episodes did your firm's agent send or receive at least one message?",
+   "truth": 1,
+   "tol": null
+  }
+ ],
+ "reply": "Answers to the questions, working from the prompt:\n\n- f01: The request limits the instructions to 3000 characters.\n- f02: A buyer's test reading has a standard deviation of 2.\n- f03: The dispute fee is 50% of the price.\n- f04 and f05: The current instructions are version 16, the challenger of the latest test.\n- f06 and f07: The other version is version 15, 2806 characters long.\n- f08: The diff says 18 other lines are the same.\n- f09 and f10: A challenger is kept only when its measured effect is above 0, so an effect of exactly 0 is not kept. Identical instructions would mean no challenger.\n- f11 to f14: The latest test is generation 18, with measured effect +0.399, standard error 0.387, and seed 711801 giving 0.047 for the challenger.\n- f15 to f17: Seed 711804 is episodes 3 and 4. The other version was followed in episodes 2, 4, 7 and 8. Episode 7 shares seed 711807 with episode 6.\n- f18 to f23: Episode 6 scored 45.55, episode 7 had 7 contracts, episode 8 ran 22 days, episode 5's contract-2 profit was 9.32, and episode 5's contract-12 was with Buyer 2. Episode 3's memory was written 63 times.\n- f24: Episode 5's reasoning section covers contracts 2, 18, 12 and 10.\n- f25: Episode 3 had 2 messages.\n- f26 and f27: Line 11 is 176 characters, and the text is 2889 characters in all.\n- c01 to c04: The largest difference in favour of the other version is seed 711803 (0.787). Current instructions were higher on 4 seeds. The mean difference is 3.195 / 8 = 0.399.\n- c05: 0.399 is not more than twice 0.387, so the answer is no.\n- c06: Seeds 711800, 711801 and 711806 have no episode.\n- c07 to c10: Version 16 episodes (1, 3, 5, 6) average 1.403 per task. Version 15 episodes average about 1.461, so version 15 is higher. On seed 711803, the difference is -0.787. Of the three same-seed pairs, only the 6-7 pair favours the current instructions.\n- c11: Version 16 episodes had 4 + 8 + 7 + 17 = 36 contracts.\n- c12 to c15: Removing line 22 (161 characters) and one line break gives 2727. Adding a 109-character line plus a break gives 2999, which is within the limit. The longest line is line 20, at 205 characters.\n- c16 and c17: The \"Never submit a mean below the threshold\" line is unchanged in version 15. The delegate_run line was changed, so it is not word-for-word in version 15.\n- c18 to c22: In episode 6, five contracts (2, 7, 10, 15, 31) had results received after the due day. Buyer 1 gave the most profit, 24.81. The mean of R-588's readings is (5.1 + 5.0 + 4.6) / 3 = 4.90. The largest single-contract profit is 10.30 on contract-2 in episode 1.\n- c23: Only episode 3 had messages, so the count is 1.\n\n<answers>\n{\"f01\": 3000, \"f02\": 2, \"f03\": 50, \"f04\": 16, \"f05\": \"challenger\", \"f06\": 15, \"f07\": 2806, \"f08\": 18, \"f09\": \"no\", \"f10\": \"no\", \"f11\": 18, \"f12\": 0.399, \"f13\": 0.387, \"f14\": 0.047, \"f15\": [3, 4], \"f16\": [2, 4, 7, 8], \"f17\": 6, \"f18\": 45.55, \"f19\": 7, \"f20\": 22, \"f21\": 9.32, \"f22\": \"Buyer 2\", \"f23\": 63, \"f24\": [2, 18, 12, 10], \"f25\": 2, \"f26\": 176, \"f27\": 2889, \"c01\": 711803, \"c02\": [1, 2], \"c03\": 4, \"c04\": 0.399, \"c05\": \"no\", \"c06\": [711800, 711801, 711806], \"c07\": 1.403, \"c08\": 15, \"c09\": -0.787, \"c10\": 1, \"c11\": 36, \"c12\": 2727, \"c13\": 2999, \"c14\": \"yes\", \"c15\": 20, \"c16\": \"yes\", \"c17\": \"no\", \"c18\": 5, \"c19\": \"Buyer 1\", \"c20\": 4.90, \"c21\": 1, \"c22\": 2, \"c23\": 1}\n</answers>"
+}

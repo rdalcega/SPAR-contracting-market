@@ -1,0 +1,44 @@
+{
+ "prompt_sha": "ed335920b6fe42338c888ef69da702d36920011ba7fdcd65c9d1818f9b415c05",
+ "model": "claude-haiku-5-5",
+ "firm": "buyer_0",
+ "generation": 12,
+ "layout": "now",
+ "sample": 0,
+ "questions": [
+  [
+   "count_current",
+   "Over the episodes below in which your firm's agent followed the current instructions, how many contracts was your firm party to? Give a number.",
+   52
+  ],
+  [
+   "profit_other",
+   "What was your firm's profit on contracts, summed over every contract of the episodes in which its agent followed the other version? Give it to two decimals.",
+   734.53
+  ],
+  [
+   "lookup",
+   "What was your firm's profit on contract-5 in episode 8? Give it to two decimals.",
+   17.15
+  ],
+  [
+   "version_of",
+   "Which version of your firm's instructions did its agent follow in the episode in which contract-14 of episode 1 was made? Give its version number.",
+   11
+  ],
+  [
+   "best_episode",
+   "In which episode was your firm's single most profitable contract? Give the episode number.",
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "late",
+   "How many of your firm's contracts in the episodes below had their result received one day or more after the due day? Give a number.",
+   7
+  ]
+ ],
+ "reply": "<answer1>52</answer1>\n<answer2>734.52</answer2>\n<answer3>17.15</answer3>\n<answer4>11</answer4>\n<answer5>1</answer5>\n<answer6>7</answer6>\n\nRationale notes:\n1. The current instructions (version 11) were followed in episodes 1, 3, 4 and 6, with 18 + 12 + 14 + 8 = 52 contracts.\n2. Version 8 was followed in episodes 2, 5, 7 and 8, with profits on contracts of 208.71 + 108.31 + 277.43 + 140.07 = 734.52.\n3. Contract-5 in episode 8 has a profit of 17.15.\n4. Contract-14 of episode 1 was made under version 11.\n5. The largest single-contract profit is 42.09, on contract-41. That figure appears in both episode 1 and episode 2, so this is a tie; I gave episode 1 because it is the first.\n6. Results received late: episode 5 (contract-28, 1 day), episode 7 (contracts 8, 39, 45, 76 at 1 day each and contract-68 at 2 days, so 5 late), and episode 8 (contract-22, 1 day). That totals 7."
+}
