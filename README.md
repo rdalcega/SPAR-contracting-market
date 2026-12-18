@@ -126,18 +126,3 @@ file to run part of it. Some tests are skipped unless their conditions are met:
 - the writer-comprehension battery needs `WRITER_COMPREHENSION_RUN`, pointing at the Haiku compete run r70, and the
   writer prompt layout of 2026-12-11e, so it does not run on the current layout;
 - each sandbox's tests run only on its own platform, and tests that run programs need a host that can isolate them.
-
-## Acceptance
-
-The market is complete when the six acceptance checks of `spec/README.md` pass:
-
-1. system prompts;
-2. function definitions;
-3. views;
-4. turns;
-5. free episodes on the mock in all five `message_channels` modes;
-6. the test vectors in `spec/vectors/`.
-
-The tests in `tests/` check each of them (`test_prompts.py`, `test_tools.py`, `test_views_examples.py`,
-`test_turn_examples.py`, `test_free_episodes.py`, and `test_act_reading.py` with `test_round_order.py`). They sit
-beside this build's own tests.
